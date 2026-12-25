@@ -623,9 +623,14 @@ fn toggle_record_impl(app: &AppHandle, sh: &Shared) -> Result<bool, String> {
             return Err("Record sebelumnya masih diproses".into());
         }
         let segs = segments(&e.seg_dir);
-        e.rec_start = Some(segs.last().copied().unwrap_or(0));
+        let start_val = segs.last().copied().unwrap_or(0);
+        e.rec_start = Some(start_val);
         e.rec_began = Some(Instant::now());
+        // penanda: kalau WarClip tertutup paksa (crash) selagi record manual, segmen ini
+        // dipulihkan otomatis jadi clip saat WarClip dibuka lagi (lihat setup() di main())
+        let marker = e.seg_dir.join("RECORDING");
         drop(e);
+        let _ = fs::write(&marker, start_val.to_string());
         beep(app, 800, 150);
         let _ = app.emit("toast", "Record dimulai");
         return Ok(true);
@@ -650,6 +655,7 @@ fn toggle_record_impl(app: &AppHandle, sh: &Shared) -> Result<bool, String> {
         } else {
             let _ = app2.emit("toast", "Record terlalu pendek");
         }
+        let _ = fs::remove_file(dir.join("RECORDING"));
         sh2.lock().unwrap().rec_start = None;
     });
     beep(app, 600, 150);
@@ -1574,6 +1580,97 @@ async fn create_thread(sh: State<'_, Shared>, name: String) -> Result<ThreadItem
     })
 }
 
+// ───────────────────────── Cek update ─────────────────────────
+
+/// File JSON statis di hosting sendiri (sama tempat relay Discord). Format:
+/// {"version":"1.2.0","notes":"Catatan singkat","url":"https://.../download"}
+const UPDATE_URL: &str = "https://aftlah.my.id/warclip/version.json";
+
+#[derive(Serialize, Deserialize, Default)]
+struct UpdateInfo {
+    version: String,
+    #[serde(default)]
+    notes: String,
+    #[serde(default)]
+    url: String,
+}
+
+fn parse_ver(v: &str) -> Vec<u32> {
+    v.trim()
+        .trim_start_matches('v')
+        .split('.')
+        .map(|p| p.parse().unwrap_or(0))
+        .collect()
+}
+
+fn is_newer(remote: &str, current: &str) -> bool {
+    let r = parse_ver(remote);
+    let c = parse_ver(current);
+    for i in 0..r.len().max(c.len()) {
+        let rv = r.get(i).copied().unwrap_or(0);
+        let cv = c.get(i).copied().unwrap_or(0);
+        if rv != cv {
+            return rv > cv;
+        }
+    }
+    false
+}
+
+/// Cek versi terbaru dari version.json. None = sudah versi terbaru / tidak ada info.
+#[tauri::command]
+async fn check_update() -> Result<Option<UpdateInfo>, String> {
+    let resp = std::env::temp_dir().join(format!(
+        "warclip_upd_{}.json",
+        chrono::Local::now().timestamp_millis()
+    ));
+    let ok = ff("curl.exe")
+        .args(["-sS", "--max-time", "10", "-o"])
+        .arg(&resp)
+        .arg(UPDATE_URL)
+        .stdin(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    let text = fs::read_to_string(&resp).unwrap_or_default();
+    let _ = fs::remove_file(&resp);
+    if !ok || text.trim().is_empty() {
+        return Err("Gagal cek update".into());
+    }
+    let info: UpdateInfo =
+        serde_json::from_str(&text).map_err(|_| "Balasan version.json tidak dikenal".to_string())?;
+    if info.version.trim().is_empty() {
+        return Err("Balasan version.json tidak dikenal".into());
+    }
+    if is_newer(&info.version, env!("CARGO_PKG_VERSION")) {
+        Ok(Some(info))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Buka URL di browser default (mis. link download update).
+/// URL berasal dari version.json di hosting (bukan input pengguna langsung), tapi tetap
+/// diperlakukan sebagai data tidak tepercaya: tidak boleh lewat shell (cmd /C) sama sekali,
+/// supaya karakter semacam `&` tidak pernah bisa dibaca sebagai perintah tambahan.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let u = url.trim();
+    if !u.starts_with("https://") {
+        return Err("URL tidak valid".into());
+    }
+    if u.chars().any(|c| c.is_control() || "&|^<>\"'%!\r\n".contains(c)) {
+        return Err("URL tidak valid".into());
+    }
+    // rundll32 membuka URL lewat Windows Shell API (ShellExecute) langsung, tanpa cmd.exe,
+    // jadi tidak ada tahap parsing shell yang bisa disalahgunakan.
+    ff("rundll32.exe")
+        .arg("url.dll,FileProtocolHandler")
+        .arg(u)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 // ───────────────────────── Event dari game (kill / death) ─────────────────────────
 
 /// Server HTTP mini di 127.0.0.1 yang menerima `GET /event?type=kill|death|clip`.
@@ -1775,6 +1872,44 @@ fn main() {
                 config_path: cfg,
             })));
 
+            // Pulihkan rekaman manual yang belum sempat disimpan (mis. WarClip tertutup paksa / crash
+            // / mati listrik selagi record). Marker "RECORDING" hanya ada kalau record manual sedang
+            // berjalan saat itu; sisa segmen digabung jadi satu clip bertanda "dipulihkan".
+            {
+                let buf_dir = PathBuf::from(&settings.out_dir).join(".buffer");
+                let marker = buf_dir.join("RECORDING");
+                if let Ok(start_str) = fs::read_to_string(&marker) {
+                    let start: u64 = start_str.trim().parse().unwrap_or(u64::MAX);
+                    let mut segs: Vec<u64> = segments(&buf_dir).into_iter().filter(|i| *i >= start).collect();
+                    if segs.len() > 1 {
+                        segs.pop(); // segmen terakhir mungkin belum selesai ditulis saat crash
+                    }
+                    if !segs.is_empty() {
+                        let ffmpeg = settings.ffmpeg_path.clone();
+                        let out_dir = settings.out_dir.clone();
+                        let app_handle = app.handle().clone();
+                        let buf_dir2 = buf_dir.clone();
+                        thread::spawn(move || {
+                            // beri waktu jendela & listener event di UI selesai dimuat
+                            thread::sleep(Duration::from_millis(2500));
+                            if let Some(n) =
+                                concat_blocking(&app_handle, &ffmpeg, &buf_dir2, &segs, &out_dir, "pulih")
+                            {
+                                tag_clip(&out_dir, &n, Some("dipulihkan"));
+                                let _ = app_handle.emit(
+                                    "toast",
+                                    format!("WarClip tertutup paksa sebelumnya — rekaman terakhir dipulihkan: {}", n),
+                                );
+                                let _ = app_handle.emit("clips-changed", ());
+                            }
+                            let _ = fs::remove_dir_all(&buf_dir2);
+                        });
+                    } else {
+                        let _ = fs::remove_dir_all(&buf_dir);
+                    }
+                }
+            }
+
             if let Err(e) = register_hotkeys(app.handle(), &settings) {
                 eprintln!("{}", e);
             }
@@ -1847,7 +1982,9 @@ fn main() {
             send_discord,
             discord_test,
             list_threads,
-            create_thread
+            create_thread,
+            check_update,
+            open_url
         ])
         .build(tauri::generate_context!())
         .expect("gagal build WarClip")

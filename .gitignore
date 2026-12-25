@@ -7,7 +7,18 @@ src-tauri/gen/
 
 # Secrets
 relay/config.php
+.env
+.env.local
 
 # Build artifacts
 dist/
 *.zip
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
+
+# Logs
+*.log
