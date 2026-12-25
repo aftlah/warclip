@@ -148,6 +148,85 @@
   #err{display:none;white-space:pre-wrap;background:#2a1517;border:1px solid #5b2327;color:#ffb4b4;border-radius:12px;padding:10px 14px;font:12px ui-monospace,Consolas,monospace}
   #toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,10px);background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--accent);padding:10px 16px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;z-index:40;max-width:90%}
   #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  /* ───── tampilan datar & tenang: satu warna aksen, tanpa glow/gradasi ───── */
+  :root{--bg:#101113;--panel:#17181b;--panel2:#1d1f23;--line:#2a2c32;--text:#e8e9ec;--mute:#8d9099;--accent:#e5502f;--accent2:#e5502f;--ok:#5fb98a;--rec:#e5484d}
+  body{background:var(--bg);font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif}
+  .app{padding:16px 22px 18px}
+  .brand{font-size:17px;letter-spacing:2px;font-weight:800}
+  .chip{padding:5px 12px;border-radius:8px;font-weight:600}
+  .chip.ready{border-color:var(--line);background:var(--panel)} .chip.ready i{box-shadow:none}
+  .chip.rec{border-color:var(--line);background:var(--panel)}
+  .card{border-radius:10px;box-shadow:none}
+  .hero{padding:28px 20px 24px;background:var(--panel);gap:10px}
+  .orb{width:84px;height:84px;border-width:2px;background:transparent}
+  .orb svg{width:30px;height:30px}
+  .orb.ready{box-shadow:none} .orb.rec{box-shadow:none;animation:none}
+  .orb.rec svg{animation:blink 1s infinite}
+  .hero h2{font-size:19px;font-weight:700}
+  .main-btn{padding:11px 24px;border-radius:8px;background:var(--accent);box-shadow:none;font-weight:600}
+  .main-btn:hover{filter:none;background:#f0603f;transform:none}
+  .main-btn.off{background:var(--panel2);border:1px solid var(--line);box-shadow:none}
+  .main-btn.off:hover{background:#25282d}
+  .bar div{background:var(--accent)}
+  .act{padding:14px;border-radius:10px}
+  .act:hover{border-color:#3a3d45;background:var(--panel2)}
+  .act.live{background:rgba(229,72,77,.08)}
+  .steps span{border-radius:10px;line-height:1.35}
+  .steps em{display:inline;width:auto;height:auto;background:none;margin-right:6px;font-size:inherit}
+  .tabs{padding:4px;border-radius:10px}
+  .tab{padding:8px;border-radius:7px}
+  .tab:hover{color:var(--text)}
+  .tab.on{background:var(--panel2);box-shadow:none}
+  .pane::-webkit-scrollbar,.mbox::-webkit-scrollbar{width:8px}
+  .pane::-webkit-scrollbar-thumb,.mbox::-webkit-scrollbar-thumb{background:#2f3239;border-radius:9px}
+  .ghost{padding:6px 12px;border-radius:7px}
+  .ghost:hover{background:#25282d}
+  input[type=text],input[type=number],select,textarea{background:#121316;border-radius:7px}
+  .fchip.on,.seg button.on{background:rgba(229,80,47,.12)}
+  .tag{background:transparent;border-color:#3a3d45;color:var(--mute)}
+  details{border-radius:10px}
+  .mbox{border-radius:12px;box-shadow:none;border-color:#33363d}
+  #toast{border-radius:8px;box-shadow:none}
+
+  /* daftar clip bergaya kartu + thumbnail */
+  .clip{gap:12px;padding:10px;margin-bottom:8px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);transition:.15s}
+  .clip:last-child{border:1px solid var(--line)}
+  .clip:hover{border-color:#3a3d45}
+  .thumb{position:relative;flex:none;width:128px;aspect-ratio:16/9;border-radius:6px;overflow:hidden;background:#0a0b0e;cursor:pointer;border:1px solid var(--line)}
+  .thumb video{width:100%;height:100%;object-fit:cover;max-height:none;border-radius:0;display:block;pointer-events:none}
+  .thumb::after{content:"▶";position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:20px;background:rgba(0,0,0,.35);opacity:0;transition:.15s}
+  .thumb:hover::after{opacity:1}
+  .dur{position:absolute;right:5px;bottom:5px;z-index:2;padding:1px 6px;border-radius:6px;background:rgba(0,0,0,.72);font:600 11px ui-monospace,Consolas,monospace}
+  .clip .nm{font-weight:600;font-size:13.5px}
+  .clip .meta{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:12px;margin-top:1px}
+  .clip .star{font-size:17px;padding:0 2px}
+  .clip .btns{display:flex;flex-direction:column;gap:6px}
+  .clip .btns .ghost{padding:5px 12px}
+  .tag{padding:0 9px}
+  .fchip{padding:5px 13px;transition:.15s}
+  .fchip:hover{color:var(--text);border-color:#3b4254}
+  .empty{padding:50px 14px;line-height:1.7}
+
+  /* pengaturan */
+  .sec{font-size:11.5px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:var(--mute);margin:2px 0 -6px;padding-top:6px;border-top:1px solid var(--line)}
+  .sec:first-child{border:0;padding-top:0}
+  #qSeg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:none;border:0;padding:0}
+  #qSeg button{padding:9px;text-align:center;transition:.15s} #qSeg button:hover{color:var(--text)}
+  #clips{padding-right:4px}
+  details{border-radius:16px}
+
+  /* ───── halaman terpisah ───── */
+  header{gap:16px}
+  .nav{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);padding:4px;border-radius:10px}
+  .nav .tab{flex:none;padding:7px 18px}
+  .pages{flex:1;min-height:0;display:flex}
+  .pages>.pane{flex:1;min-width:0;padding:0 2px 0 0}
+  #pHome.on{align-items:center;justify-content:center}
+  .homebox{width:min(520px,100%);display:flex;flex-direction:column;gap:14px}
+  #pClips.on{max-width:860px;margin:0 auto;padding:18px}
+  #pSet.on{max-width:680px;margin:0 auto;gap:14px;padding-right:6px}
+  .field label.chk{justify-content:flex-start}
 </style>
 </head>
 <body>
@@ -248,14 +327,19 @@
 <div class="app">
   <header>
     <div class="brand">WAR<b>CLIP</b></div>
+    <nav class="nav">
+      <button class="tab on" data-p="pHome">Rekam</button>
+      <button class="tab" data-p="pClips">Clip saya</button>
+      <button class="tab" data-p="pSet">Pengaturan</button>
+    </nav>
     <div class="chip" id="chip"><i></i><span id="chipTxt">Belum aktif</span></div>
   </header>
 
   <div id="err"></div>
 
-  <div class="layout">
-    <!-- KIRI -->
-    <div class="col">
+  <div class="pages">
+    <!-- HALAMAN REKAM -->
+    <div class="pane on" id="pHome"><div class="homebox">
       <section class="card hero">
         <div class="orb" id="orb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg></div>
         <h2 id="hTitle">Belum aktif</h2>
@@ -283,16 +367,10 @@
         <span><em>2</em>Main / war</span>
         <span><em>3</em>Tekan tombol simpan clip</span>
       </div>
-    </div>
+    </div></div>
 
-    <!-- KANAN -->
-    <div class="col">
-      <div class="tabs">
-        <button class="tab on" data-p="pClips">Clip saya</button>
-        <button class="tab" data-p="pSet">Pengaturan</button>
-      </div>
-
-      <div class="pane on card" id="pClips">
+    <!-- HALAMAN CLIP -->
+    <div class="pane card" id="pClips">
         <div class="filters" id="filters"></div>
         <div id="clips"></div>
         <div class="selbar" id="selbar">
@@ -307,6 +385,7 @@
 
       <div class="pane" id="pSet">
         <div class="card" style="display:flex;flex-direction:column;gap:18px">
+          <div class="sec">Rekaman</div>
           <div class="field">
             <label>Kualitas video</label>
             <div class="seg" id="qSeg">
@@ -327,6 +406,7 @@
             <input type="range" id="buffer_secs" min="60" max="1800" step="60">
             <small id="bufHint">Seberapa lama rekaman terakhir disimpan sementara. Makin lama, makin besar ruang disk yang dipakai (bukan RAM).</small>
           </div>
+          <div class="sec">Tombol &amp; suara</div>
           <div class="field">
             <label>Tombol pintas</label>
             <div class="keys">
@@ -340,6 +420,7 @@
             <small>Berguna kalau kamu telat menekan tombol, jadi beberapa detik sesudah momen ikut masuk clip.</small>
           </div>
           <label class="chk"><input type="checkbox" id="sound"> Bunyi bip saat clip tersimpan</label>
+          <div class="sec">Penyimpanan</div>
           <div class="field">
             <label>Folder hasil</label>
             <input type="text" id="out_dir">
@@ -432,7 +513,6 @@
           <div class="field"><label>Lokasi ffmpeg <small style="color:var(--mute)">(otomatis)</small></label><input type="text" id="ffmpeg_path" disabled></div>
         </details>
       </div>
-    </div>
   </div>
 </div>
 
@@ -527,7 +607,7 @@ function render(){
   $('clip_secs').value=S.clip_secs||45; $('vClip').textContent=S.clip_secs?S.clip_secs+' detik':'semua rekaman sementara';
   $('buffer_secs').value=S.buffer_secs; $('vBuf').textContent=durTxt(S.buffer_secs);
   const gb=(S.bitrate_kbps*S.buffer_secs/8/1e6).toFixed(1);
-  $('bufHint').textContent=`Seberapa jauh ke belakang WarClip mengingat. Disimpan di disk (≈ ${gb} GB saat penuh), bukan di RAM.`;
+  $('bufHint').textContent=`Seberapa lama rekaman terakhir disimpan sementara. Memakai ruang disk (≈ ${gb} GB saat penuh), bukan RAM.`;
   $('after_secs').value=S.after_secs; $('vAfter').textContent=S.after_secs?S.after_secs+' detik':'mati';
   $('max_gb').value=S.max_gb; $('vMax').textContent=S.max_gb?S.max_gb+' GB':'tanpa batas';
   ['sound','event_on','event_kill','event_death'].forEach(k=>$(k).checked=S[k]);
@@ -615,6 +695,20 @@ async function loadClips(){
   renderClips(); updateSel();
   if(cur){ const c=clips.find(x=>x.name===cur.name); if(c) cur=c; }
 }
+/* thumbnail clip: dimuat hanya saat terlihat, dilepas saat keluar layar (hemat memori) */
+const thumbObs=new IntersectionObserver(es=>{
+  es.forEach(en=>{
+    const t=en.target;
+    if(en.isIntersecting){
+      if(t.querySelector('video')) return;
+      const v=document.createElement('video'); v.muted=true; v.preload='metadata'; v.playsInline=true;
+      v.onloadedmetadata=()=>{ const s=Math.round(v.duration||0); t.querySelector('.dur').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); };
+      v.src=t.dataset.src+'#t=0.6'; t.prepend(v);
+    }else{
+      const v=t.querySelector('video'); if(v){ v.removeAttribute('src'); v.load(); v.remove(); }
+    }
+  });
+},{root:null,rootMargin:'120px'});
 function visibleClips(){ return clips.filter(c=>(!filter.fav||c.fav)&&(!filter.tag||c.tags.includes(filter.tag))).slice(0,60); }
 function renderClips(){
   const tags=[...new Set(clips.flatMap(c=>c.tags))].sort();
@@ -631,14 +725,20 @@ function renderClips(){
   list.slice(0,60).forEach(c=>{
     const d=document.createElement('div'); d.className='clip';
     const when=new Date(c.modified*1000).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-    d.innerHTML=`<input type="checkbox" class="sel" ${sel.has(c.name)?'checked':''} title="Pilih untuk dikirim"><button class="star ${c.fav?'on':''}" title="Favorit">${c.fav?'★':'☆'}</button>
-      <div class="info"><div class="nm">${esc(c.name)}</div><small>${c.size_mb.toFixed(1)} MB · ${when}</small><div>${c.tags.map(t=>`<span class="tag">#${esc(t)}</span>`).join('')}</div></div>`;
+    d.innerHTML=`<input type="checkbox" class="sel" ${sel.has(c.name)?'checked':''} title="Pilih untuk dikirim">
+      <div class="thumb" title="Buka clip" data-src="${esc(convertFileSrc(c.path))}"><span class="dur"></span></div>
+      <div class="info"><div class="nm" title="${esc(c.name)}">${esc(c.name)}</div>
+        <div class="meta"><button class="star ${c.fav?'on':''}" title="Favorit">${c.fav?'★':'☆'}</button><span>${c.size_mb.toFixed(1)} MB</span><span>·</span><span>${when}</span></div>
+        <div>${c.tags.map(t=>`<span class="tag">#${esc(t)}</span>`).join('')}</div></div>
+      <div class="btns"></div>`;
     d.querySelector('.star').onclick=()=>saveMeta(c.name,!c.fav,c.tags);
     d.querySelector('.sel').onchange=e=>{ e.target.checked?sel.add(c.name):sel.delete(c.name); updateSel(); };
+    d.querySelector('.thumb').onclick=()=>openClip(c);
+    thumbObs.observe(d.querySelector('.thumb'));
     const bo=document.createElement('button'); bo.className='ghost'; bo.textContent='Buka'; bo.onclick=()=>openClip(c);
     const bc=document.createElement('button'); bc.className='ghost'; bc.textContent='Salin';
     bc.onclick=async()=>{ try{ await invoke('copy_clip',{name:c.name}); toast('Clip disalin — tinggal Ctrl+V'); }catch(e){ toast(String(e)); } };
-    d.appendChild(bo); d.appendChild(bc); box.appendChild(d);
+    const bx=d.querySelector('.btns'); bx.appendChild(bo); bx.appendChild(bc); box.appendChild(d);
   });
 }
 async function saveMeta(name,fav,tags){
