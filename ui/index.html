@@ -133,6 +133,9 @@
   .mhead{display:flex;align-items:center;gap:10px;justify-content:space-between}
   .mhead h3{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   video{width:100%;max-height:340px;background:#000;border-radius:12px}
+  .seg{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13px}
+  .seg b{flex:1;cursor:pointer} .seg button{padding:3px 9px}
+  #segList{display:flex;flex-direction:column;gap:6px}
   .trim{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .trim .tbox{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
   .trim b{font:700 18px ui-monospace,Consolas,monospace}
@@ -157,12 +160,28 @@
     <div class="mhead"><h3 id="mName"></h3><button class="ghost" id="mClose">Tutup</button></div>
     <video id="mVid" controls preload="metadata"></video>
 
+    <div class="rowbtn" style="gap:6px">
+      <button class="ghost" data-skip="-60">−60 dtk</button>
+      <button class="ghost" data-skip="-10">−10</button>
+      <button class="ghost" data-skip="-2">−2</button>
+      <button class="ghost" data-skip="2">+2</button>
+      <button class="ghost" data-skip="10">+10</button>
+      <button class="ghost" data-skip="60">+60 dtk</button>
+    </div>
+
     <div class="trim">
       <div class="tbox"><small style="color:var(--mute)">Awal potongan</small><b id="tS">00:00.0</b><button class="ghost" id="bSetS">Tandai awal (posisi video)</button></div>
       <div class="tbox"><small style="color:var(--mute)">Akhir potongan</small><b id="tE">00:00.0</b><button class="ghost" id="bSetE">Tandai akhir (posisi video)</button></div>
     </div>
     <div class="rowbtn">
-      <button class="main-btn" id="bTrim" style="margin:0;padding:9px 18px">Potong &amp; simpan sebagai clip baru</button>
+      <button class="ghost" id="bAddSeg">＋ Tambah ke daftar bagian</button>
+      <small style="color:var(--mute);align-self:center">Untuk rekaman panjang: tandai beberapa bagian penting, lalu simpan atau kirim.</small>
+    </div>
+    <div id="segList"></div>
+    <label class="chk" id="joinRow" style="display:none"><input type="checkbox" id="segJoin" checked> Gabung semua bagian jadi satu video</label>
+    <div class="rowbtn">
+      <button class="main-btn" id="bTrim" style="margin:0;padding:9px 18px">Potong &amp; simpan</button>
+      <button class="main-btn" id="bTrimSend" style="margin:0;padding:9px 18px">Potong &amp; kirim ke Discord…</button>
       <small style="color:var(--mute);align-self:center">Instan, tanpa re-encode. Awal bisa mundur hingga ±2 detik.</small>
     </div>
 
@@ -300,12 +319,13 @@
           <div class="field">
             <label>Durasi tiap clip <span id="vClip"></span></label>
             <input type="range" id="clip_secs" min="10" max="120" step="2">
+            <label class="chk" style="margin-top:6px"><input type="checkbox" id="clip_all"> Tanpa batas waktu: simpan seluruh riwayat, potong sendiri nanti</label>
             <small>Berapa detik ke belakang yang disimpan saat tombol clip ditekan.</small>
           </div>
           <div class="field">
             <label>Riwayat siaga <span id="vBuf"></span></label>
-            <input type="range" id="buffer_secs" min="30" max="300" step="10">
-            <small>Seberapa jauh ke belakang WarClip mengingat. Harus lebih besar dari durasi clip.</small>
+            <input type="range" id="buffer_secs" min="60" max="1800" step="60">
+            <small id="bufHint">Seberapa jauh ke belakang WarClip mengingat. Disimpan di disk, bukan di RAM.</small>
           </div>
           <div class="field">
             <label>Tombol pintas</label>
@@ -319,7 +339,6 @@
             <input type="range" id="after_secs" min="0" max="15" step="1">
             <small>Berguna kalau kamu menekan tombol sesaat setelah momen terjadi, jadi bagian "setelahnya" ikut tersimpan.</small>
           </div>
-          <label class="chk"><input type="checkbox" id="auto_game"> Siaga otomatis saat FiveM dibuka dan mati saat ditutup</label>
           <label class="chk"><input type="checkbox" id="sound"> Bunyi bip saat clip tersimpan</label>
           <div class="field">
             <label>Folder hasil</label>
@@ -425,6 +444,7 @@ const $ = id => document.getElementById(id);
 let S = null;
 let st = {buffering:false, recording:false, segments:0, rec_secs:0};
 let clips = [];
+let segs = [];                  // bagian pilihan [{s,e}] untuk dipotong
 const sel = new Set();          // clip yang dicentang untuk dikirim
 let sendNames = [], sendBusy = false;
 let filter = {fav:false, tag:null};
@@ -436,6 +456,7 @@ const QHINT = {hemat:'File kecil, gambar cukup jelas.', standar:'Seimbang antara
 const QUICK = ['kill','war','lucu','fail'];
 
 const nice = k => k.replace('CommandOrControl','Ctrl');
+const durTxt = s => s>=120 ? Math.round(s/60)+' menit' : s+' detik';
 const mmss = s => String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
 const tfmt = t => { const m=Math.floor(t/60), s=(t%60).toFixed(1); return String(m).padStart(2,'0')+':'+(s<10?'0':'')+s; };
 function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('show'),3000); }
@@ -496,14 +517,17 @@ function render(){
   if(!S) return;
   $('kClip').textContent=nice(S.hotkey_clip); $('kRec').textContent=nice(S.hotkey_record);
   $('hkClip').textContent=nice(S.hotkey_clip); $('hkRec').textContent=nice(S.hotkey_record);
-  $('clipHint').textContent=`${S.clip_secs} detik terakhir`;
+  $('clipHint').textContent=S.clip_secs?`${S.clip_secs} detik terakhir`:`seluruh riwayat (${durTxt(S.buffer_secs)})`;
   document.querySelectorAll('#qSeg button').forEach(b=>b.classList.toggle('on',b.dataset.q===S.quality));
   $('qHint').textContent=`${QHINT[S.quality]} (≈ ${(S.bitrate_kbps/1000).toFixed(1)} Mbps)`;
-  $('clip_secs').value=S.clip_secs; $('vClip').textContent=S.clip_secs+' detik';
-  $('buffer_secs').value=S.buffer_secs; $('vBuf').textContent=S.buffer_secs+' detik';
+  $('clip_all').checked=!S.clip_secs; $('clip_secs').disabled=!S.clip_secs;
+  $('clip_secs').value=S.clip_secs||45; $('vClip').textContent=S.clip_secs?S.clip_secs+' detik':'seluruh riwayat';
+  $('buffer_secs').value=S.buffer_secs; $('vBuf').textContent=durTxt(S.buffer_secs);
+  const gb=(S.bitrate_kbps*S.buffer_secs/8/1e6).toFixed(1);
+  $('bufHint').textContent=`Seberapa jauh ke belakang WarClip mengingat. Disimpan di disk (≈ ${gb} GB saat penuh), bukan di RAM.`;
   $('after_secs').value=S.after_secs; $('vAfter').textContent=S.after_secs?S.after_secs+' detik':'mati';
   $('max_gb').value=S.max_gb; $('vMax').textContent=S.max_gb?S.max_gb+' GB':'tanpa batas';
-  ['auto_game','sound','event_on','event_kill','event_death'].forEach(k=>$(k).checked=S[k]);
+  ['sound','event_on','event_kill','event_death'].forEach(k=>$(k).checked=S[k]);
   if(document.activeElement!==$('discord_webhook')) $('discord_webhook').value=S.discord_webhook||'';
   $('discord_mb').value=String(S.discord_mb||10);
   if(document.activeElement!==$('relay_url')) $('relay_url').value=S.relay_url||'';
@@ -535,7 +559,7 @@ function paintStatus(){
   }else if(st.buffering){
     $('chipTxt').textContent='Siaga';
     $('hTitle').textContent='Siaga — merekam di background';
-    $('hDesc').textContent=`Tekan ${nice(S.hotkey_clip)} kapan saja untuk menyimpan ${S.clip_secs} detik terakhir.`;
+    $('hDesc').textContent=S.clip_secs?`Tekan ${nice(S.hotkey_clip)} kapan saja untuk menyimpan ${S.clip_secs} detik terakhir.`:`Tekan ${nice(S.hotkey_clip)} untuk menyimpan seluruh riwayat, lalu potong sendiri di editor.`;
   }else{
     $('chipTxt').textContent='Belum siaga';
     $('hTitle').textContent='Belum siaga';
@@ -546,7 +570,7 @@ function paintStatus(){
   if(showBar){
     const have=Math.max(0,(st.segments-1)*2), pct=Math.min(100,have/S.buffer_secs*100);
     $('bar').style.width=pct+'%';
-    $('barLbl').textContent=`Riwayat terisi ${Math.min(have,S.buffer_secs)} / ${S.buffer_secs} detik`;
+    $('barLbl').textContent=`Riwayat terisi ${durTxt(Math.min(have,S.buffer_secs))} / ${durTxt(S.buffer_secs)}`;
   }else $('barLbl').textContent='';
   $('bMain').textContent=st.buffering?'Matikan Siaga':'Nyalakan Siaga';
   $('bMain').className='main-btn'+(st.buffering?' off':'');
@@ -619,7 +643,7 @@ async function saveMeta(name,fav,tags){
 
 /* ───── editor clip ───── */
 function openClip(c){
-  cur=c; trimS=0; trimE=0;
+  cur=c; trimS=0; trimE=0; segs=[]; paintSegs();
   $('mName').textContent=c.name;
   const v=$('mVid'); v.src=convertFileSrc(c.path);
   v.onloadedmetadata=()=>{ trimE=v.duration; paintModal(); };
@@ -643,12 +667,38 @@ $('mClose').onclick=closeModal;
 $('modal').onclick=e=>{ if(e.target.id==='modal') closeModal(); };
 $('bSetS').onclick=()=>{ trimS=$('mVid').currentTime; if(trimE<=trimS+0.5) trimE=$('mVid').duration; paintModal(); };
 $('bSetE').onclick=()=>{ trimE=$('mVid').currentTime; paintModal(); };
-$('bTrim').onclick=async()=>{
-  if(!cur) return; $('bTrim').disabled=true;
-  try{ const n=await invoke('trim_clip',{name:cur.name,start:trimS,end:trimE}); toast('Clip baru: '+n); await loadClips(); }
-  catch(e){ toast(String(e)); }
-  $('bTrim').disabled=false;
+function paintSegs(){
+  const box=$('segList'); box.innerHTML='';
+  segs.forEach((g,i)=>{
+    const d=document.createElement('div'); d.className='seg';
+    d.innerHTML=`<span>#${i+1}</span><b title="Klik untuk lompat ke bagian ini">${tfmt(g.s)} → ${tfmt(g.e)}</b><small style="color:var(--mute)">${Math.round(g.e-g.s)} dtk</small><button class="ghost">✕</button>`;
+    d.querySelector('b').onclick=()=>{ $('mVid').currentTime=g.s; };
+    d.querySelector('button').onclick=()=>{ segs.splice(i,1); paintSegs(); };
+    box.appendChild(d);
+  });
+  $('joinRow').style.display=segs.length>1?'':'none';
+}
+document.querySelectorAll('[data-skip]').forEach(b=>b.onclick=()=>{ const v=$('mVid'); v.currentTime=Math.max(0,Math.min(v.duration||0,v.currentTime+Number(b.dataset.skip))); });
+$('bAddSeg').onclick=()=>{
+  if(!cur) return;
+  if(trimE<=trimS+0.5){ toast('Tandai awal dan akhir dulu (akhir harus setelah awal)'); return; }
+  segs.push({s:trimS,e:trimE}); trimS=trimE; trimE=$('mVid').duration||trimE; paintSegs(); paintModal();
 };
+async function doCut(thenSend){
+  if(!cur) return;
+  const list=segs.length?segs.map(g=>[g.s,g.e]):[[trimS,trimE]];
+  const join=list.length>1&&$('segJoin').checked;
+  const b1=$('bTrim'), b2=$('bTrimSend'); b1.disabled=b2.disabled=true;
+  try{
+    const names=await invoke('cut_segments',{name:cur.name,segments:list,join});
+    await loadClips();
+    if(thenSend){ closeModal(); openSend(names); }
+    else toast(names.length===1?'Clip baru: '+names[0]:names.length+' clip baru dibuat');
+  }catch(e){ toast(String(e)); }
+  b1.disabled=b2.disabled=false;
+}
+$('bTrim').onclick=()=>doCut(false);
+$('bTrimSend').onclick=()=>doCut(true);
 $('bFav').onclick=()=>cur&&saveMeta(cur.name,!cur.fav,cur.tags);
 $('bCopy').onclick=async()=>{ if(!cur) return; try{ await invoke('copy_clip',{name:cur.name}); toast('Clip disalin — tinggal Ctrl+V'); }catch(e){ toast(String(e)); } };
 $('bCopy10').onclick=async()=>{
@@ -862,11 +912,12 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id===t.dataset.p));
 });
 document.querySelectorAll('#qSeg button').forEach(b=>b.onclick=()=>setKey('quality',b.dataset.q));
-$('clip_secs').oninput=e=>{ S.clip_secs=+e.target.value; if(S.buffer_secs<S.clip_secs) S.buffer_secs=Math.min(300,S.clip_secs+10); render(); queueSave('clip_secs'); };
+$('clip_secs').oninput=e=>{ S.clip_secs=+e.target.value; if(S.buffer_secs<S.clip_secs) S.buffer_secs=Math.min(1800,Math.ceil((S.clip_secs+10)/60)*60); render(); queueSave('clip_secs'); };
+$('clip_all').onchange=e=>{ S.clip_secs=e.target.checked?0:45; if(!e.target.checked&&S.buffer_secs<S.clip_secs) S.buffer_secs=60; render(); queueSave('clip_secs'); };
 $('after_secs').oninput=e=>{ S.after_secs=+e.target.value; render(); queueSave('after_secs'); };
 $('max_gb').oninput=e=>{ S.max_gb=+e.target.value; render(); queueSave('max_gb'); };
 $('buffer_secs').oninput=e=>{ S.buffer_secs=Math.max(+e.target.value,S.clip_secs); render(); queueSave('buffer_secs'); };
-['auto_game','sound','event_on','event_kill','event_death'].forEach(k=>{ $(k).onchange=e=>{ S[k]=e.target.checked; queueSave(k); }; });
+['sound','event_on','event_kill','event_death'].forEach(k=>{ $(k).onchange=e=>{ S[k]=e.target.checked; queueSave(k); }; });
 [['out_dir','text'],['audio_device','text'],['ffmpeg_path','text'],['monitor','num'],['fps','num'],['encoder','text'],['capture','text']].forEach(([k,t])=>{
   $(k).onchange=e=>{ S[k]=t==='num'?Number(e.target.value):e.target.value.trim(); queueSave(k); render(); };
 });

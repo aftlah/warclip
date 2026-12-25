@@ -97,7 +97,7 @@ impl Default for Settings {
             audio_device: String::new(),
             hotkey_clip: "F9".into(),
             hotkey_record: "F10".into(),
-            auto_game: true,
+            auto_game: false,
             sound: true,
             after_secs: 3,
             max_gb: 0,
@@ -125,6 +125,8 @@ fn finalize(s: &mut Settings) {
     };
     let kb = (s.screen_w as f64 * s.screen_h as f64 * s.fps as f64 * bpp / 1000.0) as u32;
     s.bitrate_kbps = kb.clamp(4000, 40000);
+    // siaga otomatis saat FiveM dibuka sudah dinonaktifkan: siaga hanya dinyalakan manual
+    s.auto_game = false;
 }
 
 fn run_ok(p: &str, args: &[&str]) -> bool {
@@ -506,7 +508,14 @@ fn gather_clip(sh: &Shared, secs: u32) -> Result<(Vec<u64>, String, PathBuf, Str
         if segs.is_empty() {
             return Err("Buffer masih kosong, tunggu beberapa detik".into());
         }
-        let want = if secs == 0 { e.settings.clip_secs } else { secs };
+        // clip_secs == 0 berarti "simpan seluruh riwayat" (tanpa batas waktu clip, potong sendiri nanti)
+        let want = if secs != 0 {
+            secs
+        } else if e.settings.clip_secs == 0 {
+            e.settings.buffer_secs
+        } else {
+            e.settings.clip_secs
+        };
         let want = want.min(e.settings.buffer_secs);
         let n = ((want as u64 + SEG_SECS - 1) / SEG_SECS) as usize;
         let start = segs.len().saturating_sub(n);
@@ -962,6 +971,111 @@ async fn trim_clip(
     }
     let _ = app.emit("clips-changed", ());
     Ok(new)
+}
+
+/// Potong satu atau beberapa bagian dari rekaman panjang (tanpa re-encode).
+/// join=false: tiap bagian jadi clip sendiri. join=true: semua bagian digabung jadi satu video.
+#[tauri::command]
+async fn cut_segments(
+    app: AppHandle,
+    sh: State<'_, Shared>,
+    name: String,
+    segments: Vec<(f64, f64)>,
+    join: bool,
+) -> Result<Vec<String>, String> {
+    if !safe_name(&name) {
+        return Err("Nama file tidak valid".into());
+    }
+    if segments.is_empty() || segments.len() > 40 {
+        return Err("Pilih 1-40 bagian".into());
+    }
+    if segments.iter().any(|(a, b)| *a < 0.0 || *b <= *a + 0.5) {
+        return Err("Ada rentang potong yang tidak valid".into());
+    }
+    let (ffmpeg, out) = {
+        let e = sh.lock().unwrap();
+        (e.settings.ffmpeg_path.clone(), e.settings.out_dir.clone())
+    };
+    let src = PathBuf::from(&out).join(&name);
+    if !src.exists() {
+        return Err("File sumber tidak ditemukan".into());
+    }
+    let base = name.trim_end_matches(".mp4").to_string();
+    let stamp = chrono::Local::now().format("%H%M%S").to_string();
+    let tmp = std::env::temp_dir();
+
+    let cut = |a: f64, b: f64, dst: &PathBuf| -> bool {
+        ff(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-ss"])
+            .arg(format!("{:.3}", a))
+            .arg("-t")
+            .arg(format!("{:.3}", b - a))
+            .arg("-i")
+            .arg(&src)
+            .args(["-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart"])
+            .arg(dst)
+            .stdin(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    };
+
+    let mut made: Vec<String> = Vec::new();
+    if !join {
+        for (i, (a, b)) in segments.iter().enumerate() {
+            let nm = format!("{}_bagian{}_{}.mp4", base, i + 1, stamp);
+            if !cut(*a, *b, &PathBuf::from(&out).join(&nm)) {
+                return Err(format!("Gagal memotong bagian {}", i + 1));
+            }
+            made.push(nm);
+        }
+    } else {
+        let mut parts: Vec<PathBuf> = Vec::new();
+        for (i, (a, b)) in segments.iter().enumerate() {
+            let p = tmp.join(format!("warclip_part_{}_{}.mp4", stamp, i));
+            if !cut(*a, *b, &p) {
+                for x in &parts {
+                    let _ = fs::remove_file(x);
+                }
+                return Err(format!("Gagal memotong bagian {}", i + 1));
+            }
+            parts.push(p);
+        }
+        let list = tmp.join(format!("warclip_join_{}.txt", stamp));
+        let txt: String = parts
+            .iter()
+            .map(|p| format!("file '{}'\n", p.to_string_lossy().replace('\\', "/")))
+            .collect();
+        fs::write(&list, txt).map_err(|e| e.to_string())?;
+        let nm = format!("{}_gabung_{}.mp4", base, stamp);
+        let dst = PathBuf::from(&out).join(&nm);
+        let ok = ff(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i"])
+            .arg(&list)
+            .args(["-c", "copy", "-movflags", "+faststart"])
+            .arg(&dst)
+            .stdin(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        let _ = fs::remove_file(&list);
+        for x in &parts {
+            let _ = fs::remove_file(x);
+        }
+        if !ok {
+            return Err("Gagal menggabungkan bagian".into());
+        }
+        made.push(nm);
+    }
+
+    let mut m = meta_load(&out);
+    let tags = m.get(&name).map(|x| x.tags.clone()).unwrap_or_default();
+    for n in &made {
+        m.insert(n.clone(), Meta { fav: false, tags: tags.clone() });
+    }
+    meta_save(&out, &m);
+    let _ = app.emit("clips-changed", ());
+    Ok(made)
 }
 
 #[tauri::command]
@@ -1685,6 +1799,7 @@ fn main() {
             delete_clips,
             list_audio,
             trim_clip,
+            cut_segments,
             copy_clip,
             copy_small,
             send_discord,
