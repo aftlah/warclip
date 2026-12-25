@@ -73,6 +73,8 @@ struct Settings {
     relay_url: String,
     /// kunci app untuk relay
     relay_key: String,
+    /// nama pengirim yang tampil di Discord (mis. "DTF - Cherr")
+    player_name: String,
 }
 
 impl Default for Settings {
@@ -107,6 +109,7 @@ impl Default for Settings {
             discord_mb: 10,
             relay_url: String::new(),
             relay_key: String::new(),
+            player_name: String::new(),
         }
     }
 }
@@ -188,16 +191,16 @@ fn detect_capture(p: &str, monitor: u32) -> String {
     }
 }
 
-fn detect_audio(p: &str) -> String {
+fn list_audio_names(p: &str) -> Vec<String> {
     let out = ff(p)
         .args(["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"])
         .stdin(Stdio::null())
         .output();
     let text = match out {
         Ok(o) => String::from_utf8_lossy(&o.stderr).to_string(),
-        Err(_) => return String::new(),
+        Err(_) => return Vec::new(),
     };
-    let names: Vec<String> = text
+    let mut names: Vec<String> = text
         .lines()
         .filter(|l| l.contains("(audio)"))
         .filter_map(|l| {
@@ -206,6 +209,19 @@ fn detect_audio(p: &str) -> String {
             Some(l[a + 1..a + 1 + b].to_string())
         })
         .collect();
+    names.dedup();
+    names
+}
+
+/// Daftar perangkat audio (dshow) untuk pilihan di Pengaturan.
+#[tauri::command]
+async fn list_audio(sh: State<'_, Shared>) -> Result<Vec<String>, String> {
+    let p = sh.lock().unwrap().settings.ffmpeg_path.clone();
+    Ok(list_audio_names(&p))
+}
+
+fn detect_audio(p: &str) -> String {
+    let names = list_audio_names(p);
     for want in ["virtual-audio-capturer", "stereo mix", "campuran stereo", "cable output"] {
         if let Some(n) = names.iter().find(|n| n.to_lowercase().contains(want)) {
             return n.clone();
@@ -873,6 +889,33 @@ fn delete_clip(app: AppHandle, sh: State<'_, Shared>, name: String) -> Result<()
     Ok(())
 }
 
+/// Hapus beberapa clip sekaligus. Mengembalikan jumlah yang berhasil dihapus.
+#[tauri::command]
+fn delete_clips(app: AppHandle, sh: State<'_, Shared>, names: Vec<String>) -> Result<usize, String> {
+    let out = sh.lock().unwrap().settings.out_dir.clone();
+    let mut m = meta_load(&out);
+    let mut ok = 0usize;
+    let mut last_err = String::new();
+    for name in &names {
+        if !safe_name(name) {
+            continue;
+        }
+        match fs::remove_file(PathBuf::from(&out).join(name)) {
+            Ok(()) => {
+                ok += 1;
+                m.remove(name);
+            }
+            Err(e) => last_err = format!("{}: {}", name, e),
+        }
+    }
+    meta_save(&out, &m);
+    let _ = app.emit("clips-changed", ());
+    if ok == 0 && !last_err.is_empty() {
+        return Err(last_err);
+    }
+    Ok(ok)
+}
+
 /// Potong clip tanpa re-encode (instan). Awal bisa mundur sampai ±2 detik ke keyframe terdekat.
 #[tauri::command]
 async fn trim_clip(
@@ -1069,11 +1112,27 @@ fn parse_thread_id(s: &str) -> Result<Option<String>, String> {
 }
 
 /// POST ke webhook lewat curl.exe (bawaan Windows 10/11), tanpa dependensi tambahan.
+fn clean_name(n: &str) -> Result<String, String> {
+    let t: String = n.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string();
+    if t.is_empty() {
+        return Err("Isi dulu nama kamu di Pengaturan → Discord (Nama pengirim)".into());
+    }
+    let low = t.to_lowercase();
+    if low.contains("discord") || low.contains("clyde") || low == "everyone" || low == "here" {
+        return Err("Nama pengirim tidak boleh memuat \"discord\" atau \"clyde\"".into());
+    }
+    if t.chars().count() > 80 {
+        return Err("Nama pengirim maksimal 80 karakter".into());
+    }
+    Ok(t)
+}
+
 fn post_webhook(
     hook: &str,
     thread: Option<&str>,
     file: Option<&PathBuf>,
     content: &str,
+    username: &str,
 ) -> Result<(), String> {
     let mut url = hook.trim().to_string();
     url.push_str(if url.contains('?') { "&" } else { "?" });
@@ -1084,6 +1143,7 @@ fn post_webhook(
     }
     let payload = serde_json::json!({
         "content": content,
+        "username": username,
         "allowed_mentions": { "parse": [] }
     })
     .to_string();
@@ -1190,7 +1250,7 @@ async fn send_discord(
     thread: String,
     message: String,
 ) -> Result<(), String> {
-    let (ffmpeg, out, enc, hook, limit) = {
+    let (ffmpeg, out, enc, hook, limit, who) = {
         let e = sh.lock().unwrap();
         (
             e.settings.ffmpeg_path.clone(),
@@ -1198,9 +1258,11 @@ async fn send_discord(
             e.settings.encoder.clone(),
             e.settings.discord_webhook.clone(),
             e.settings.discord_mb.max(1),
+            e.settings.player_name.clone(),
         )
     };
     check_hook(&hook)?;
+    let who = clean_name(&who)?;
     let tid = parse_thread_id(&thread)?;
     let limit_bytes = limit as u64 * 1_048_576 * 98 / 100;
 
@@ -1236,7 +1298,7 @@ async fn send_discord(
         }
         evt(&app, name, "upload", "Mengirim…");
         let content = if i == 0 { message.clone() } else { String::new() };
-        match post_webhook(&hook, tid.as_deref(), Some(&file), &content) {
+        match post_webhook(&hook, tid.as_deref(), Some(&file), &content, &who) {
             Ok(()) => {
                 tag_clip(&out, name, Some("terkirim"));
                 evt(&app, name, "done", "");
@@ -1251,10 +1313,14 @@ async fn send_discord(
 /// Kirim pesan uji (tanpa file) ke thread untuk mengecek webhook dan thread.
 #[tauri::command]
 async fn discord_test(sh: State<'_, Shared>, thread: String) -> Result<(), String> {
-    let hook = sh.lock().unwrap().settings.discord_webhook.clone();
+    let (hook, who) = {
+        let e = sh.lock().unwrap();
+        (e.settings.discord_webhook.clone(), e.settings.player_name.clone())
+    };
     check_hook(&hook)?;
+    let who = clean_name(&who)?;
     let tid = parse_thread_id(&thread)?;
-    post_webhook(&hook, tid.as_deref(), None, "✅ WarClip terhubung (pesan tes)")
+    post_webhook(&hook, tid.as_deref(), None, "✅ WarClip terhubung (pesan tes)", &who)
 }
 
 
@@ -1616,6 +1682,8 @@ fn main() {
             auto_detect,
             set_meta,
             delete_clip,
+            delete_clips,
+            list_audio,
             trim_clip,
             copy_clip,
             copy_small,
@@ -1667,6 +1735,15 @@ mod tests {
         assert_eq!(relay_url("https://a.id/warclip/index.php", "list").unwrap(), "https://a.id/warclip/index.php?a=list");
         assert!(relay_url("ftp://a.id", "list").is_err());
         assert!(relay_url("http://evil.com/", "list").is_err());
+    }
+
+    #[test]
+    fn sender_names() {
+        assert_eq!(clean_name("  DTF - Cherr ").unwrap(), "DTF - Cherr");
+        assert!(clean_name("").is_err());
+        assert!(clean_name("My Discord").is_err());
+        assert!(clean_name("clyde").is_err());
+        assert!(clean_name(&"a".repeat(81)).is_err());
     }
 
     #[test]

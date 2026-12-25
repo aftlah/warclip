@@ -207,6 +207,10 @@
       <input type="text" id="sLabel" placeholder="Nama thread (opsional, untuk diingat) mis. DTF VS OMC" style="display:none">
     </div>
     <div class="field">
+      <label>Dikirim sebagai</label>
+      <div id="sWho" style="font-weight:600"></div>
+    </div>
+    <div class="field">
       <label>Pesan (opsional)</label>
       <textarea id="sMsg" placeholder="mis. War vs OMC, 15 kill"></textarea>
     </div>
@@ -275,6 +279,8 @@
         <div class="selbar" id="selbar">
           <span id="selTxt"></span>
           <button class="main-btn" id="bSendSel" style="margin:0;padding:8px 16px">Kirim ke Discord</button>
+          <button class="ghost" id="bSelAll">Pilih semua</button>
+          <button class="ghost" id="bDelSel" style="color:#ffb4b4;border-color:#5a2a2a">Hapus</button>
           <button class="ghost" id="bSelClear">Batal</button>
         </div>
         <button class="ghost" id="bFolder" style="align-self:flex-start">Buka folder clip</button>
@@ -350,6 +356,11 @@
         <div class="card" style="display:flex;flex-direction:column;gap:14px">
           <div style="display:flex;justify-content:space-between;align-items:center"><b>Discord</b><button class="ghost" id="bDcLock" style="display:none"></button><small id="dcLockNote" style="display:none;color:var(--mute)">🔒 Terkunci</small></div>
           <div class="field">
+            <label>Nama pengirim</label>
+            <input type="text" id="player_name" maxlength="80" placeholder="mis. DTF - Cherr" autocomplete="off">
+            <small>Nama ini tampil di Discord sebagai pengirim clip, jadi semua tahu itu clip siapa. Pakai nama yang sama dengan nama kamu di server.</small>
+          </div>
+          <div class="field">
             <label>URL webhook channel</label>
             <input type="password" id="discord_webhook" placeholder="https://discord.com/api/webhooks/…" autocomplete="off">
             <small>Buat di Discord: Edit Channel → Integrations → Webhooks, pilih channel induk dari thread perang (mis. war-logs). Jaga seperti password.</small>
@@ -390,15 +401,15 @@
           <div class="field"><label>FPS</label>
             <select id="fps"><option value="30">30</option><option value="60">60</option></select></div>
           <div class="field"><label>Encoder</label>
-            <select id="encoder">
+            <select id="encoder" disabled>
               <option value="h264_nvenc">NVIDIA NVENC</option><option value="h264_amf">AMD AMF</option>
               <option value="h264_qsv">Intel QSV</option><option value="libx264">CPU x264 (berat)</option>
             </select></div>
           <div class="field"><label>Metode capture</label>
-            <select id="capture"><option value="ddagrab">GPU (ddagrab)</option><option value="gdigrab">Standar (gdigrab)</option></select></div>
-          <div class="field"><label>Monitor ke-</label><input type="number" id="monitor" min="0"></div>
-          <div class="field"><label>Perangkat audio</label><input type="text" id="audio_device" placeholder="kosong = tanpa suara"></div>
-          <div class="field"><label>Lokasi ffmpeg</label><input type="text" id="ffmpeg_path"></div>
+            <select id="capture" disabled><option value="ddagrab">GPU (ddagrab)</option><option value="gdigrab">Standar (gdigrab)</option></select></div>
+          <div class="field"><label>Monitor ke- <small style="color:var(--mute)">(otomatis)</small></label><input type="number" id="monitor" min="0" disabled></div>
+          <div class="field"><label>Perangkat audio</label><select id="audio_device"></select><small>Pilih sumber suara yang direkam. Kalau tidak ada suara di clip, coba perangkat lain.</small></div>
+          <div class="field"><label>Lokasi ffmpeg <small style="color:var(--mute)">(otomatis)</small></label><input type="text" id="ffmpeg_path" disabled></div>
         </details>
       </div>
     </div>
@@ -445,6 +456,41 @@ async function runDetect(first){
   }
 }
 
+/* ───── nama pengirim (sekali, saat pertama buka) ───── */
+function askName(){
+  return new Promise(resolve=>{
+    const o=$('setup'), b=$('setupBox');
+    b.innerHTML='<h2>Siapa nama kamu?</h2><p style="color:var(--mute)">Nama ini tampil di Discord setiap kamu mengirim clip, supaya semua tahu itu clip siapa. Pakai nama yang sama dengan nama kamu di server, mis. <b>DTF - Cherr</b>.</p>'+
+      '<input type="text" id="nmIn" maxlength="80" placeholder="DTF - Namamu" autocomplete="off" style="text-align:center">'+
+      '<div id="nmErr" style="color:#ffb4b4;font-size:13px;min-height:18px"></div>'+
+      '<button class="main-btn" id="nmGo">Simpan</button>'+
+      '<small style="color:var(--mute)">Bisa diubah nanti di Pengaturan → Discord.</small>';
+    o.classList.add('show');
+    const inp=$('nmIn'); inp.focus();
+    const go=async()=>{
+      const v=inp.value.replace(/[\u0000-\u001f\u007f]/g,'').trim();
+      const low=v.toLowerCase();
+      if(!v){ $('nmErr').textContent='Nama tidak boleh kosong'; return; }
+      if(low.includes('discord')||low.includes('clyde')){ $('nmErr').textContent='Nama tidak boleh memuat "discord" atau "clyde"'; return; }
+      S.player_name=v;
+      try{ await invoke('save_settings',{settings:S}); S=await invoke('get_settings'); }catch(e){ $('nmErr').textContent=String(e); return; }
+      o.classList.remove('show'); render(); resolve();
+    };
+    $('nmGo').onclick=go;
+    inp.onkeydown=e=>{ if(e.key==='Enter') go(); };
+  });
+}
+
+/* ───── perangkat audio ───── */
+let audioList=[];
+function fillAudio(){
+  const sel=$('audio_device'), cur=S?S.audio_device||'':'';
+  const names=[...audioList]; if(cur && !names.includes(cur)) names.unshift(cur);
+  sel.innerHTML='<option value="">Tanpa suara</option>'+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  sel.value=cur;
+}
+async function loadAudio(){ try{ audioList=await invoke('list_audio'); }catch(e){ audioList=[]; } if(S) fillAudio(); }
+
 /* ───── render ───── */
 function render(){
   if(!S) return;
@@ -462,8 +508,10 @@ function render(){
   $('discord_mb').value=String(S.discord_mb||10);
   if(document.activeElement!==$('relay_url')) $('relay_url').value=S.relay_url||'';
   if(document.activeElement!==$('relay_key')) $('relay_key').value=S.relay_key||'';
+  if(document.activeElement!==$('player_name')) $('player_name').value=S.player_name||'';
   applyDcLock();
   $('portTxt').textContent='127.0.0.1:'+S.event_port;
+  fillAudio();
   ['out_dir','fps','encoder','capture','monitor','audio_device','ffmpeg_path'].forEach(k=>{ if(document.activeElement!==$(k)) $(k).value=S[k]; });
   const rows=[
     ['FFmpeg','<span class="ok">✓ Siap</span>'],
@@ -539,6 +587,7 @@ async function loadClips(){
   renderClips(); updateSel();
   if(cur){ const c=clips.find(x=>x.name===cur.name); if(c) cur=c; }
 }
+function visibleClips(){ return clips.filter(c=>(!filter.fav||c.fav)&&(!filter.tag||c.tags.includes(filter.tag))).slice(0,60); }
 function renderClips(){
   const tags=[...new Set(clips.flatMap(c=>c.tags))].sort();
   const f=$('filters'); f.innerHTML='';
@@ -651,6 +700,7 @@ function openSend(names){
   $('sRecent').style.display=hide?'none':'';
   if(hide){ $('sThread').value=''; $('sLabel').value=''; }
   if(hasRelay) loadThreads();
+  $('sWho').textContent=S.player_name||'(belum diisi — isi di Pengaturan → Discord)';
   $('sGo').disabled=false; $('sGo').textContent='Kirim';
   $('sModal').classList.add('show');
 }
@@ -659,11 +709,35 @@ $('sClose').onclick=closeSend;
 $('sModal').onclick=e=>{ if(e.target.id==='sModal') closeSend(); };
 $('bSendSel').onclick=()=>openSend([...sel]);
 $('bSelClear').onclick=()=>{ sel.clear(); renderClips(); updateSel(); };
+// pilih semua clip yang sedang tampil (sesuai filter)
+$('bSelAll').onclick=()=>{
+  const vis=visibleClips();
+  const all=vis.length&&vis.every(c=>sel.has(c.name));
+  vis.forEach(c=>all?sel.delete(c.name):sel.add(c.name));
+  renderClips(); updateSel();
+};
+// hapus banyak: klik dua kali, favorit disebut jelas
+let delArm=null;
+$('bDelSel').onclick=async()=>{
+  const b=$('bDelSel'), names=[...sel];
+  if(!names.length) return;
+  if(!delArm){
+    const favs=names.filter(n=>{ const c=clips.find(x=>x.name===n); return c&&c.fav; }).length;
+    b.textContent=`Hapus ${names.length} clip${favs?` (${favs} favorit)`:''}? Klik lagi`;
+    delArm=setTimeout(()=>{ delArm=null; b.textContent='Hapus'; },4000);
+    return;
+  }
+  clearTimeout(delArm); delArm=null; b.textContent='Hapus'; b.disabled=true;
+  try{ const n=await invoke('delete_clips',{names}); names.forEach(x=>sel.delete(x)); toast(n+' clip dihapus'); }
+  catch(e){ toast(String(e)); }
+  b.disabled=false; await loadClips();
+};
 $('bSendOne').onclick=()=>{ if(cur) openSend([cur.name]); };
 $('sGo').onclick=async()=>{
   if(sendBusy) return;
   const thread=$('sThread').value.trim();
   if(!thread){ toast(S.relay_url&&S.relay_key?'Pilih thread tujuan dulu':'Tempel link thread tujuan dulu'); return; }
+  if(!(S.player_name||'').trim()){ toast('Isi Nama pengirim dulu di Pengaturan → Discord'); return; }
   sendBusy=true; $('sGo').disabled=true; $('sGo').textContent='Mengirim…';
   document.querySelectorAll('#sList .sst').forEach(e=>{ e.textContent='Menunggu…'; e.className='sst'; });
   putRecent($('sLabel').value.trim()||('Thread …'+threadId(thread).slice(-4)), thread);
@@ -684,6 +758,7 @@ $('bDcTest').onclick=async()=>{
 };
 $('discord_webhook').onchange=e=>{ S.discord_webhook=e.target.value.trim(); queueSave('discord_webhook'); };
 $('discord_mb').onchange=e=>{ S.discord_mb=Number(e.target.value); queueSave('discord_mb'); };
+$('player_name').onchange=e=>{ S.player_name=e.target.value.trim(); queueSave('player_name'); if(!$('sModal').classList.contains('show')) return; $('sWho').textContent=S.player_name||'(belum diisi)'; };
 $('relay_url').onchange=e=>{ S.relay_url=e.target.value.trim(); queueSave('relay_url'); };
 $('relay_key').onchange=e=>{ S.relay_key=e.target.value.trim(); queueSave('relay_key'); };
 
@@ -802,9 +877,11 @@ listen('clips-changed',loadClips);
 
 (async()=>{
   S=await invoke('get_settings');
+  if(!(S.player_name||'').trim()) await askName();
   if(!S.configured) await runDetect(true); else render();
-  loadClips(); poll(); setInterval(poll,1000);
+  loadAudio(); loadClips(); poll(); setInterval(poll,1000);
 })();
+$('audio_device').closest('details').addEventListener('toggle',e=>{ if(e.target.open) loadAudio(); });
 </script>
 </body>
 </html>
