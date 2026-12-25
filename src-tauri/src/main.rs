@@ -1,0 +1,1680 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    io::Write,
+    path::PathBuf,
+    process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    thread,
+    time::{Duration, Instant, UNIX_EPOCH},
+};
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, Emitter, Manager, State,
+};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+/// Panjang tiap segmen buffer (detik). Granularitas clip = nilai ini.
+const SEG_SECS: u64 = 2;
+
+// ───────────────────────── Settings ─────────────────────────
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct Settings {
+    ffmpeg_path: String,
+    /// h264_nvenc | h264_amf | h264_qsv | libx264
+    encoder: String,
+    /// ddagrab (GPU, Win8+, ffmpeg 6+) | gdigrab (fallback)
+    capture: String,
+    monitor: u32,
+    fps: u32,
+    /// hemat | standar | tinggi (bitrate dihitung otomatis dari resolusi + fps)
+    quality: String,
+    bitrate_kbps: u32,
+    screen_w: u32,
+    screen_h: u32,
+    /// true setelah deteksi otomatis berhasil minimal sekali
+    configured: bool,
+    buffer_secs: u32,
+    clip_secs: u32,
+    out_dir: String,
+    /// nama device dshow untuk audio (kosong = tanpa audio)
+    audio_device: String,
+    hotkey_clip: String,
+    hotkey_record: String,
+    /// siaga otomatis menyala saat FiveM jalan, mati saat ditutup
+    auto_game: bool,
+    /// bunyi bip saat clip tersimpan / record mulai-stop
+    sound: bool,
+    /// detik tambahan yang direkam SETELAH tombol clip ditekan
+    after_secs: u32,
+    /// batas ukuran folder clip (GB); 0 = tanpa batas. Clip favorit tidak pernah dihapus.
+    max_gb: u32,
+    /// terima event kill/death dari resource FiveM lewat localhost
+    event_on: bool,
+    event_port: u16,
+    event_kill: bool,
+    event_death: bool,
+    /// URL webhook Discord (channel induk dari thread tujuan). Anggap seperti password.
+    discord_webhook: String,
+    /// batas upload server Discord (MB): 10 default, 25 / 50 / 100 untuk server boost
+    discord_mb: u32,
+    /// alamat relay di hosting (daftar & pembuatan thread)
+    relay_url: String,
+    /// kunci app untuk relay
+    relay_key: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let home = std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into());
+        Self {
+            ffmpeg_path: "ffmpeg".into(),
+            encoder: "h264_nvenc".into(),
+            capture: "ddagrab".into(),
+            monitor: 0,
+            fps: 60,
+            quality: "standar".into(),
+            bitrate_kbps: 12000,
+            screen_w: 1920,
+            screen_h: 1080,
+            configured: false,
+            buffer_secs: 60,
+            clip_secs: 45,
+            out_dir: format!("{}\\Videos\\WarClip", home),
+            audio_device: String::new(),
+            hotkey_clip: "F9".into(),
+            hotkey_record: "F10".into(),
+            auto_game: true,
+            sound: true,
+            after_secs: 3,
+            max_gb: 0,
+            event_on: false,
+            event_port: 47890,
+            event_kill: true,
+            event_death: false,
+            discord_webhook: String::new(),
+            discord_mb: 10,
+            relay_url: String::new(),
+            relay_key: String::new(),
+        }
+    }
+}
+
+// ───────────────────────── Auto-detect ─────────────────────────
+
+/// Hitung bitrate otomatis dari resolusi, fps, dan preset kualitas.
+fn finalize(s: &mut Settings) {
+    let bpp = match s.quality.as_str() {
+        "hemat" => 0.06,
+        "tinggi" => 0.15,
+        _ => 0.10,
+    };
+    let kb = (s.screen_w as f64 * s.screen_h as f64 * s.fps as f64 * bpp / 1000.0) as u32;
+    s.bitrate_kbps = kb.clamp(4000, 40000);
+}
+
+fn run_ok(p: &str, args: &[&str]) -> bool {
+    ff(p)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn find_ffmpeg(cur: &str) -> Option<String> {
+    let mut c: Vec<String> = vec![cur.to_string(), "ffmpeg".into()];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(d) = exe.parent() {
+            c.push(d.join("ffmpeg.exe").to_string_lossy().to_string());
+            c.push(d.join("bin").join("ffmpeg.exe").to_string_lossy().to_string());
+        }
+    }
+    if let Ok(v) = std::env::var("LOCALAPPDATA") {
+        c.push(format!("{}\\Microsoft\\WinGet\\Links\\ffmpeg.exe", v));
+    }
+    if let Ok(v) = std::env::var("USERPROFILE") {
+        c.push(format!("{}\\scoop\\shims\\ffmpeg.exe", v));
+    }
+    if let Ok(v) = std::env::var("ProgramFiles") {
+        c.push(format!("{}\\ffmpeg\\bin\\ffmpeg.exe", v));
+    }
+    c.push("C:\\ffmpeg\\bin\\ffmpeg.exe".into());
+    c.push("C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe".into());
+    c.into_iter()
+        .find(|p| run_ok(p, &["-hide_banner", "-version"]))
+}
+
+fn detect_encoder(p: &str) -> String {
+    for enc in ["h264_nvenc", "h264_amf", "h264_qsv"] {
+        if run_ok(
+            p,
+            &[
+                "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                "color=c=black:s=256x256:r=30", "-t", "0.3", "-c:v", enc, "-f", "null", "-",
+            ],
+        ) {
+            return enc.to_string();
+        }
+    }
+    "libx264".to_string()
+}
+
+fn detect_capture(p: &str, monitor: u32) -> String {
+    let src = format!("ddagrab=output_idx={}:framerate=30", monitor);
+    if run_ok(
+        p,
+        &[
+            "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", &src, "-t", "0.5",
+            "-vf", "hwdownload,format=bgra", "-f", "null", "-",
+        ],
+    ) {
+        "ddagrab".to_string()
+    } else {
+        "gdigrab".to_string()
+    }
+}
+
+fn detect_audio(p: &str) -> String {
+    let out = ff(p)
+        .args(["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"])
+        .stdin(Stdio::null())
+        .output();
+    let text = match out {
+        Ok(o) => String::from_utf8_lossy(&o.stderr).to_string(),
+        Err(_) => return String::new(),
+    };
+    let names: Vec<String> = text
+        .lines()
+        .filter(|l| l.contains("(audio)"))
+        .filter_map(|l| {
+            let a = l.find('"')?;
+            let b = l[a + 1..].find('"')?;
+            Some(l[a + 1..a + 1 + b].to_string())
+        })
+        .collect();
+    for want in ["virtual-audio-capturer", "stereo mix", "campuran stereo", "cable output"] {
+        if let Some(n) = names.iter().find(|n| n.to_lowercase().contains(want)) {
+            return n.clone();
+        }
+    }
+    String::new()
+}
+
+// ───────────────────────── Engine state ─────────────────────────
+
+struct Engine {
+    child: Option<Child>,
+    seg_dir: PathBuf,
+    settings: Settings,
+    /// index segmen awal saat record manual aktif (juga mencegah pruning)
+    rec_start: Option<u64>,
+    /// waktu mulai record (untuk timer UI); None = tidak sedang merekam
+    rec_began: Option<Instant>,
+    stop_flag: Arc<AtomicBool>,
+    config_path: PathBuf,
+}
+
+type Shared = Arc<Mutex<Engine>>;
+
+fn ff(path: &str) -> Command {
+    let mut c = Command::new(path);
+    #[cfg(windows)]
+    c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    c
+}
+
+fn seg_path(dir: &PathBuf, i: u64) -> PathBuf {
+    dir.join(format!("seg_{:06}.ts", i))
+}
+
+fn segments(dir: &PathBuf) -> Vec<u64> {
+    let mut v: Vec<u64> = fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    n.strip_prefix("seg_")?.strip_suffix(".ts")?.parse().ok()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn last_lines(s: &str, n: usize) -> String {
+    let lines: Vec<&str> = s.lines().collect();
+    lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+fn build_args(s: &Settings, seg_dir: &PathBuf) -> Vec<String> {
+    let mut a: Vec<String> = ["-hide_banner", "-loglevel", "warning", "-y"]
+        .iter()
+        .map(|x| x.to_string())
+        .collect();
+    let nv = s.encoder == "h264_nvenc";
+    let dd = s.capture == "ddagrab";
+
+    // input video
+    if dd {
+        a.extend(["-f", "lavfi", "-i"].map(String::from));
+        a.push(format!(
+            "ddagrab=output_idx={}:framerate={}:draw_mouse=0",
+            s.monitor, s.fps
+        ));
+    } else {
+        a.extend(["-f", "gdigrab", "-framerate"].map(String::from));
+        a.push(s.fps.to_string());
+        a.extend(["-draw_mouse", "0", "-i", "desktop"].map(String::from));
+    }
+    // input audio (opsional, dshow)
+    if !s.audio_device.is_empty() {
+        a.extend(["-f", "dshow", "-audio_buffer_size", "50", "-i"].map(String::from));
+        a.push(format!("audio={}", s.audio_device));
+    }
+    // ddagrab menghasilkan frame D3D11; hanya NVENC yang bisa langsung makan
+    if dd && !nv {
+        a.extend(["-vf", "hwdownload,format=bgra"].map(String::from));
+    }
+
+    let kb = s.bitrate_kbps;
+    match s.encoder.as_str() {
+        "h264_nvenc" => {
+            a.extend(["-c:v", "h264_nvenc", "-preset", "p4", "-forced-idr", "1"].map(String::from));
+        }
+        "h264_amf" => {
+            a.extend(["-c:v", "h264_amf", "-usage", "lowlatency"].map(String::from));
+        }
+        "h264_qsv" => {
+            a.extend(["-c:v", "h264_qsv"].map(String::from));
+        }
+        _ => {
+            a.extend(["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency"].map(String::from));
+        }
+    }
+    a.extend(["-b:v".to_string(), format!("{}k", kb)]);
+    a.extend(["-maxrate".to_string(), format!("{}k", kb)]);
+    a.extend(["-bufsize".to_string(), format!("{}k", kb * 2)]);
+    if !(nv && dd) {
+        a.extend(["-pix_fmt", "yuv420p"].map(String::from));
+    }
+    a.extend(["-g".to_string(), (s.fps * SEG_SECS as u32).to_string()]);
+    a.extend(
+        [
+            "-force_key_frames".to_string(),
+            format!("expr:gte(t,n_forced*{})", SEG_SECS),
+        ],
+    );
+    if !s.audio_device.is_empty() {
+        a.extend(["-c:a", "aac", "-b:a", "128k"].map(String::from));
+    }
+    a.extend(
+        [
+            "-f",
+            "segment",
+            "-segment_time",
+            &SEG_SECS.to_string(),
+            "-segment_format",
+            "mpegts",
+            "-reset_timestamps",
+            "1",
+        ]
+        .map(String::from),
+    );
+    a.push(seg_dir.join("seg_%06d.ts").to_string_lossy().to_string());
+    a
+}
+
+// ───────────────────────── Buffer lifecycle ─────────────────────────
+
+fn start_engine(sh: &Shared) -> Result<(), String> {
+    let mut e = sh.lock().unwrap();
+    if let Some(c) = e.child.as_mut() {
+        if matches!(c.try_wait(), Ok(None)) {
+            return Ok(());
+        }
+    }
+    e.child = None;
+
+    let dir = PathBuf::from(&e.settings.out_dir).join(".buffer");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|x| format!("Gagal buat folder buffer: {}", x))?;
+    let log = fs::File::create(dir.join("ffmpeg.log")).map_err(|x| x.to_string())?;
+
+    let args = build_args(&e.settings, &dir);
+    let mut cmd = ff(&e.settings.ffmpeg_path);
+    // tanpa jendela + prioritas di bawah normal: game selalu didahulukan
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_4000);
+    let mut child = cmd
+        .args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::from(log))
+        .spawn()
+        .map_err(|x| format!("ffmpeg gagal jalan ('{}'): {}", e.settings.ffmpeg_path, x))?;
+
+    thread::sleep(Duration::from_millis(900));
+    if let Ok(Some(_)) = child.try_wait() {
+        let tail = fs::read_to_string(dir.join("ffmpeg.log")).unwrap_or_default();
+        return Err(format!("ffmpeg langsung berhenti:\n{}", last_lines(&tail, 6)));
+    }
+
+    let flag = Arc::new(AtomicBool::new(false));
+    e.stop_flag = flag.clone();
+    e.seg_dir = dir;
+    e.child = Some(child);
+    drop(e);
+
+    // pruner: buang segmen lama kalau tidak sedang record
+    let sh2 = sh.clone();
+    thread::spawn(move || {
+        while !flag.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_secs(1));
+            let e = sh2.lock().unwrap();
+            if e.rec_start.is_some() {
+                continue;
+            }
+            let segs = segments(&e.seg_dir);
+            let keep = (e.settings.buffer_secs as u64 / SEG_SECS + 4) as usize;
+            if segs.len() > keep {
+                for i in &segs[..segs.len() - keep] {
+                    let _ = fs::remove_file(seg_path(&e.seg_dir, *i));
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
+fn stop_engine(sh: &Shared) {
+    let (child, flag, dir) = {
+        let mut e = sh.lock().unwrap();
+        e.rec_start = None;
+        e.rec_began = None;
+        (e.child.take(), e.stop_flag.clone(), e.seg_dir.clone())
+    };
+    flag.store(true, Ordering::Relaxed);
+    if let Some(mut c) = child {
+        if let Some(mut si) = c.stdin.take() {
+            let _ = si.write_all(b"q");
+            let _ = si.flush();
+        }
+        for _ in 0..30 {
+            if let Ok(Some(_)) = c.try_wait() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    if !dir.as_os_str().is_empty() {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+// ───────────────────────── Clip & record ─────────────────────────
+
+/// Gabung segmen jadi mp4 tanpa re-encode (-c copy). Blocking.
+fn concat_blocking(
+    app: &AppHandle,
+    ffmpeg: &str,
+    dir: &PathBuf,
+    idx: &[u64],
+    out_dir: &str,
+    prefix: &str,
+) -> Option<String> {
+    let _ = fs::create_dir_all(out_dir);
+    let list = dir.join(format!("list_{}.txt", chrono::Local::now().timestamp_millis()));
+    let mut txt = String::new();
+    for i in idx {
+        txt.push_str(&format!(
+            "file '{}'\n",
+            seg_path(dir, *i).to_string_lossy().replace('\\', "/")
+        ));
+    }
+    if fs::write(&list, txt).is_err() {
+        let _ = app.emit("toast", "Gagal menulis list segmen");
+        return None;
+    }
+    let name = format!("{}_{}.mp4", prefix, chrono::Local::now().format("%Y%m%d_%H%M%S"));
+    let out = PathBuf::from(out_dir).join(&name);
+    let ok = ff(ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i"])
+        .arg(&list)
+        .args(["-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart"])
+        .arg(&out)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    let _ = fs::remove_file(&list);
+    if ok {
+        beep(app, 1200, 120);
+        let _ = app.emit("toast", format!("Tersimpan: {}", name));
+        let max_gb = app
+            .try_state::<Shared>()
+            .map(|s| s.lock().unwrap().settings.max_gb)
+            .unwrap_or(0);
+        prune(out_dir, max_gb);
+        let _ = app.emit("clips-changed", ());
+        Some(name)
+    } else {
+        let _ = app.emit("toast", "Gagal membuat clip (cek ffmpeg)");
+        None
+    }
+}
+
+fn gather_clip(sh: &Shared, secs: u32) -> Result<(Vec<u64>, String, PathBuf, String), String> {
+    let r = {
+        let e = sh.lock().unwrap();
+        if e.child.is_none() {
+            return Err("Buffer belum jalan".into());
+        }
+        let mut segs = segments(&e.seg_dir);
+        segs.pop(); // segmen terakhir masih ditulis
+        if segs.is_empty() {
+            return Err("Buffer masih kosong, tunggu beberapa detik".into());
+        }
+        let want = if secs == 0 { e.settings.clip_secs } else { secs };
+        let want = want.min(e.settings.buffer_secs);
+        let n = ((want as u64 + SEG_SECS - 1) / SEG_SECS) as usize;
+        let start = segs.len().saturating_sub(n);
+        (
+            segs[start..].to_vec(),
+            e.settings.ffmpeg_path.clone(),
+            e.seg_dir.clone(),
+            e.settings.out_dir.clone(),
+        )
+    };
+    Ok(r)
+}
+
+fn save_clip_impl(app: &AppHandle, sh: &Shared, secs: u32) -> Result<(), String> {
+    save_clip_tagged(app, sh, secs, None)
+}
+
+fn save_clip_tagged(
+    app: &AppHandle,
+    sh: &Shared,
+    secs: u32,
+    tag: Option<String>,
+) -> Result<(), String> {
+    let after = sh.lock().unwrap().settings.after_secs as u64;
+    gather_clip(sh, secs)?; // validasi: buffer jalan & sudah ada isinya
+    beep(app, 900, 60);
+    if after == 0 {
+        let (idx, ffmpeg, dir, out) = gather_clip(sh, secs)?;
+        let app2 = app.clone();
+        thread::spawn(move || {
+            if let Some(n) = concat_blocking(&app2, &ffmpeg, &dir, &idx, &out, "clip") {
+                tag_clip(&out, &n, tag.as_deref());
+            }
+        });
+        let _ = app.emit("toast", "Menyimpan clip...");
+        return Ok(());
+    }
+    let (app2, sh2) = (app.clone(), sh.clone());
+    let _ = app.emit("toast", format!("Merekam {} detik lagi, lalu disimpan...", after));
+    thread::spawn(move || {
+        // tunggu momen setelah tombol + satu segmen supaya segmen terakhir selesai ditulis
+        thread::sleep(Duration::from_millis(after * 1000 + SEG_SECS * 1000));
+        match gather_clip(&sh2, secs) {
+            Ok((idx, ffmpeg, dir, out)) => {
+                if let Some(n) = concat_blocking(&app2, &ffmpeg, &dir, &idx, &out, "clip") {
+                    tag_clip(&out, &n, tag.as_deref());
+                }
+            }
+            Err(e) => {
+                let _ = app2.emit("toast", e);
+            }
+        }
+    });
+    Ok(())
+}
+
+/// true = record dimulai, false = record dihentikan
+fn toggle_record_impl(app: &AppHandle, sh: &Shared) -> Result<bool, String> {
+    let running = sh.lock().unwrap().child.is_some();
+    if !running {
+        start_engine(sh)?;
+    }
+    let mut e = sh.lock().unwrap();
+    if e.rec_began.is_none() {
+        if e.rec_start.is_some() {
+            return Err("Record sebelumnya masih diproses".into());
+        }
+        let segs = segments(&e.seg_dir);
+        e.rec_start = Some(segs.last().copied().unwrap_or(0));
+        e.rec_began = Some(Instant::now());
+        drop(e);
+        beep(app, 800, 150);
+        let _ = app.emit("toast", "Record dimulai");
+        return Ok(true);
+    }
+
+    // stop: rec_start tetap diisi sampai concat selesai supaya segmen tidak dipangkas
+    e.rec_began = None;
+    let start = e.rec_start.unwrap_or(0);
+    let ffmpeg = e.settings.ffmpeg_path.clone();
+    let dir = e.seg_dir.clone();
+    let out = e.settings.out_dir.clone();
+    drop(e);
+
+    let app2 = app.clone();
+    let sh2 = sh.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(SEG_SECS * 1000 + 600)); // tunggu segmen terakhir selesai
+        let mut segs: Vec<u64> = segments(&dir).into_iter().filter(|i| *i >= start).collect();
+        segs.pop();
+        if !segs.is_empty() {
+            concat_blocking(&app2, &ffmpeg, &dir, &segs, &out, "war");
+        } else {
+            let _ = app2.emit("toast", "Record terlalu pendek");
+        }
+        sh2.lock().unwrap().rec_start = None;
+    });
+    beep(app, 600, 150);
+    let _ = app.emit("toast", "Record dihentikan, menyimpan...");
+    Ok(false)
+}
+
+// ───────────────────────── Hotkeys ─────────────────────────
+
+fn register_hotkeys(app: &AppHandle, st: &Settings) -> Result<(), String> {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+
+    let a = app.clone();
+    gs.on_shortcut(st.hotkey_clip.as_str(), move |_app, _sc, ev| {
+        if ev.state() == ShortcutState::Pressed {
+            let sh = a.state::<Shared>().inner().clone();
+            if let Err(e) = save_clip_impl(&a, &sh, 0) {
+                let _ = a.emit("toast", e);
+            }
+        }
+    })
+    .map_err(|e| format!("Hotkey clip '{}': {}", st.hotkey_clip, e))?;
+
+    let a = app.clone();
+    gs.on_shortcut(st.hotkey_record.as_str(), move |_app, _sc, ev| {
+        if ev.state() == ShortcutState::Pressed {
+            let sh = a.state::<Shared>().inner().clone();
+            if let Err(e) = toggle_record_impl(&a, &sh) {
+                let _ = a.emit("toast", e);
+            }
+        }
+    })
+    .map_err(|e| format!("Hotkey record '{}': {}", st.hotkey_record, e))?;
+    Ok(())
+}
+
+// ───────────────────────── Commands ─────────────────────────
+
+#[derive(Serialize)]
+struct Status {
+    buffering: bool,
+    recording: bool,
+    rec_secs: u64,
+    segments: usize,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Clip {
+    name: String,
+    path: String,
+    size_mb: f64,
+    modified: u64,
+    fav: bool,
+    tags: Vec<String>,
+}
+
+#[tauri::command]
+fn get_settings(sh: State<'_, Shared>) -> Settings {
+    sh.lock().unwrap().settings.clone()
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, sh: State<'_, Shared>, mut settings: Settings) -> Result<(), String> {
+    finalize(&mut settings);
+    {
+        let mut e = sh.lock().unwrap();
+        let json = serde_json::to_string_pretty(&settings).map_err(|x| x.to_string())?;
+        fs::write(&e.config_path, json).map_err(|x| x.to_string())?;
+        e.settings = settings.clone();
+    }
+    register_hotkeys(&app, &settings)
+}
+
+#[tauri::command]
+async fn start_buffer(sh: State<'_, Shared>) -> Result<(), String> {
+    start_engine(sh.inner())
+}
+
+#[tauri::command]
+fn stop_buffer(sh: State<'_, Shared>) -> Result<(), String> {
+    {
+        let e = sh.lock().unwrap();
+        if e.rec_start.is_some() {
+            return Err("Hentikan record dulu".into());
+        }
+    }
+    stop_engine(sh.inner());
+    Ok(())
+}
+
+#[tauri::command]
+fn save_clip(app: AppHandle, sh: State<'_, Shared>, secs: u32) -> Result<(), String> {
+    save_clip_impl(&app, sh.inner(), secs)
+}
+
+#[tauri::command]
+async fn toggle_record(app: AppHandle, sh: State<'_, Shared>) -> Result<bool, String> {
+    toggle_record_impl(&app, sh.inner())
+}
+
+#[tauri::command]
+fn status(sh: State<'_, Shared>) -> Status {
+    let mut e = sh.lock().unwrap();
+    let exited = match e.child.as_mut() {
+        Some(c) => !matches!(c.try_wait(), Ok(None)),
+        None => false,
+    };
+    let mut error = None;
+    if exited {
+        let tail = fs::read_to_string(e.seg_dir.join("ffmpeg.log")).unwrap_or_default();
+        error = Some(format!("ffmpeg berhenti:\n{}", last_lines(&tail, 6)));
+        e.stop_flag.store(true, Ordering::Relaxed);
+        e.child = None;
+        e.rec_began = None;
+        e.rec_start = None;
+    }
+    Status {
+        buffering: e.child.is_some(),
+        recording: e.rec_began.is_some(),
+        rec_secs: e.rec_began.map(|t| t.elapsed().as_secs()).unwrap_or(0),
+        segments: if e.child.is_some() { segments(&e.seg_dir).len() } else { 0 },
+        error,
+    }
+}
+
+#[tauri::command]
+fn list_clips(sh: State<'_, Shared>) -> Vec<Clip> {
+    let dir = sh.lock().unwrap().settings.out_dir.clone();
+    let meta = meta_load(&dir);
+    let mut v: Vec<Clip> = fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().extension().map(|x| x == "mp4").unwrap_or(false))
+                .filter_map(|e| {
+                    let m = e.metadata().ok()?;
+                    let name = e.file_name().to_string_lossy().to_string();
+                    let mt = meta.get(&name).cloned().unwrap_or_default();
+                    Some(Clip {
+                        fav: mt.fav,
+                        tags: mt.tags,
+                        name,
+                        path: e.path().to_string_lossy().to_string(),
+                        size_mb: m.len() as f64 / 1_048_576.0,
+                        modified: m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by(|a, b| b.modified.cmp(&a.modified));
+    v
+}
+
+#[tauri::command]
+fn reveal(path: String) {
+    let _ = Command::new("explorer").arg(format!("/select,{}", path)).spawn();
+}
+
+// ───────────────────────── Clip manager: tag, favorit, hapus, trim, clipboard ─────────────────────────
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+struct Meta {
+    fav: bool,
+    tags: Vec<String>,
+}
+
+type MetaMap = std::collections::HashMap<String, Meta>;
+
+fn meta_path(out: &str) -> PathBuf {
+    PathBuf::from(out).join("clips_meta.json")
+}
+
+fn meta_load(out: &str) -> MetaMap {
+    fs::read_to_string(meta_path(out))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn meta_save(out: &str, m: &MetaMap) {
+    if let Ok(j) = serde_json::to_string_pretty(m) {
+        let _ = fs::write(meta_path(out), j);
+    }
+}
+
+fn tag_clip(out: &str, name: &str, tag: Option<&str>) {
+    if let Some(t) = tag {
+        let mut m = meta_load(out);
+        let e = m.entry(name.to_string()).or_default();
+        if !e.tags.iter().any(|x| x == t) {
+            e.tags.push(t.to_string());
+        }
+        meta_save(out, &m);
+    }
+}
+
+/// Nama file dari UI harus nama polos .mp4 (tanpa path) supaya aman.
+fn safe_name(name: &str) -> bool {
+    !name.contains('/') && !name.contains('\\') && !name.contains("..") && name.ends_with(".mp4")
+}
+
+/// Hapus clip terlama (kecuali favorit) sampai ukuran folder di bawah batas.
+fn prune(out: &str, max_gb: u32) {
+    if max_gb == 0 {
+        return;
+    }
+    let limit = max_gb as u64 * 1_073_741_824;
+    let mut files: Vec<(PathBuf, u64, u64, String)> = fs::read_dir(out)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().extension().map(|x| x == "mp4").unwrap_or(false))
+                .filter_map(|e| {
+                    let m = e.metadata().ok()?;
+                    let t = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
+                    Some((e.path(), m.len(), t, e.file_name().to_string_lossy().to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut total: u64 = files.iter().map(|f| f.1).sum();
+    if total <= limit {
+        return;
+    }
+    files.sort_by_key(|f| f.2);
+    let mut meta = meta_load(out);
+    let mut changed = false;
+    for (p, sz, _, name) in files {
+        if total <= limit {
+            break;
+        }
+        if meta.get(&name).map(|m| m.fav).unwrap_or(false) {
+            continue;
+        }
+        if fs::remove_file(&p).is_ok() {
+            total = total.saturating_sub(sz);
+            meta.remove(&name);
+            changed = true;
+        }
+    }
+    if changed {
+        meta_save(out, &meta);
+    }
+}
+
+/// Salin FILE ke clipboard Windows (bisa langsung di-paste ke Discord/WhatsApp).
+fn clipboard_file(p: &PathBuf) -> bool {
+    let q = p.to_string_lossy().replace('\'', "''");
+    ff("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(format!("Set-Clipboard -LiteralPath '{}'", q))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_meta(sh: State<'_, Shared>, name: String, fav: bool, tags: Vec<String>) -> Result<(), String> {
+    if !safe_name(&name) {
+        return Err("Nama file tidak valid".into());
+    }
+    let out = sh.lock().unwrap().settings.out_dir.clone();
+    let mut m = meta_load(&out);
+    m.insert(name, Meta { fav, tags });
+    meta_save(&out, &m);
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_clip(app: AppHandle, sh: State<'_, Shared>, name: String) -> Result<(), String> {
+    if !safe_name(&name) {
+        return Err("Nama file tidak valid".into());
+    }
+    let out = sh.lock().unwrap().settings.out_dir.clone();
+    fs::remove_file(PathBuf::from(&out).join(&name)).map_err(|e| e.to_string())?;
+    let mut m = meta_load(&out);
+    if m.remove(&name).is_some() {
+        meta_save(&out, &m);
+    }
+    let _ = app.emit("clips-changed", ());
+    Ok(())
+}
+
+/// Potong clip tanpa re-encode (instan). Awal bisa mundur sampai ±2 detik ke keyframe terdekat.
+#[tauri::command]
+async fn trim_clip(
+    app: AppHandle,
+    sh: State<'_, Shared>,
+    name: String,
+    start: f64,
+    end: f64,
+) -> Result<String, String> {
+    if !safe_name(&name) || start < 0.0 || end <= start + 0.5 {
+        return Err("Rentang potong tidak valid".into());
+    }
+    let (ffmpeg, out) = {
+        let e = sh.lock().unwrap();
+        (e.settings.ffmpeg_path.clone(), e.settings.out_dir.clone())
+    };
+    let src = PathBuf::from(&out).join(&name);
+    let new = format!(
+        "{}_trim_{}.mp4",
+        name.trim_end_matches(".mp4"),
+        chrono::Local::now().format("%H%M%S")
+    );
+    let dst = PathBuf::from(&out).join(&new);
+    let ok = ff(&ffmpeg)
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-ss"])
+        .arg(format!("{:.3}", start))
+        .arg("-t")
+        .arg(format!("{:.3}", end - start))
+        .arg("-i")
+        .arg(&src)
+        .args(["-c", "copy", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart"])
+        .arg(&dst)
+        .stdin(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return Err("Gagal memotong clip".into());
+    }
+    let mut m = meta_load(&out);
+    if let Some(x) = m.get(&name).cloned() {
+        m.insert(new.clone(), Meta { fav: false, tags: x.tags });
+        meta_save(&out, &m);
+    }
+    let _ = app.emit("clips-changed", ());
+    Ok(new)
+}
+
+#[tauri::command]
+async fn copy_clip(sh: State<'_, Shared>, name: String) -> Result<(), String> {
+    if !safe_name(&name) {
+        return Err("Nama file tidak valid".into());
+    }
+    let out = sh.lock().unwrap().settings.out_dir.clone();
+    if clipboard_file(&PathBuf::from(out).join(name)) {
+        Ok(())
+    } else {
+        Err("Gagal menyalin ke clipboard".into())
+    }
+}
+
+/// Buat versi kecil (mis. 10 MB untuk Discord) lalu salin ke clipboard.
+#[tauri::command]
+async fn copy_small(
+    app: AppHandle,
+    sh: State<'_, Shared>,
+    name: String,
+    target_mb: u32,
+) -> Result<String, String> {
+    if !safe_name(&name) || target_mb == 0 {
+        return Err("Parameter tidak valid".into());
+    }
+    let (ffmpeg, out, enc) = {
+        let e = sh.lock().unwrap();
+        (
+            e.settings.ffmpeg_path.clone(),
+            e.settings.out_dir.clone(),
+            e.settings.encoder.clone(),
+        )
+    };
+    let src = PathBuf::from(&out).join(&name);
+    let size = fs::metadata(&src).map_err(|e| e.to_string())?.len();
+    if size <= target_mb as u64 * 1_048_576 {
+        // sudah cukup kecil: salin aslinya
+        return if clipboard_file(&src) { Ok(name) } else { Err("Gagal menyalin ke clipboard".into()) };
+    }
+
+    let info = ff(&ffmpeg)
+        .args(["-hide_banner", "-i"])
+        .arg(&src)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&info.stderr).to_string();
+    let dur = text
+        .split("Duration: ")
+        .nth(1)
+        .and_then(|r| {
+            let t = r.split(',').next()?;
+            let p: Vec<f64> = t.trim().split(':').filter_map(|x| x.parse().ok()).collect();
+            if p.len() == 3 {
+                Some(p[0] * 3600.0 + p[1] * 60.0 + p[2])
+            } else {
+                None
+            }
+        })
+        .ok_or("Gagal membaca durasi clip")?;
+
+    let total_kbps = (target_mb as f64 * 8192.0 * 0.92 / dur.max(1.0)) as i64;
+    let v = (total_kbps - 96).max(250) as u32;
+    let dst_name = format!("{}_{}mb.mp4", name.trim_end_matches(".mp4"), target_mb);
+    let dst = PathBuf::from(&out).join(&dst_name);
+
+    let mut c = ff(&ffmpeg);
+    c.args(["-hide_banner", "-loglevel", "error", "-y", "-i"]).arg(&src);
+    if v < 3000 {
+        c.args(["-vf", "scale=-2:720"]);
+    }
+    if enc == "h264_nvenc" {
+        c.args(["-c:v", "h264_nvenc", "-preset", "p4"]);
+    } else {
+        c.args(["-c:v", "libx264", "-preset", "veryfast"]);
+    }
+    c.arg("-b:v").arg(format!("{}k", v));
+    c.arg("-maxrate").arg(format!("{}k", v));
+    c.arg("-bufsize").arg(format!("{}k", v * 2));
+    c.args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]).arg(&dst);
+    let ok = c
+        .stdin(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        return Err("Gagal membuat versi kecil".into());
+    }
+    let _ = app.emit("clips-changed", ());
+    if clipboard_file(&dst) {
+        Ok(dst_name)
+    } else {
+        Err("Versi kecil jadi, tapi gagal menyalin ke clipboard".into())
+    }
+}
+
+// ───────────────────────── Kirim ke Discord (webhook + thread) ─────────────────────────
+
+#[derive(Clone, Serialize)]
+struct SendEvt {
+    name: String,
+    state: String,
+    msg: String,
+}
+
+fn evt(app: &AppHandle, name: &str, state: &str, msg: &str) {
+    let _ = app.emit(
+        "send-progress",
+        SendEvt { name: name.to_string(), state: state.to_string(), msg: msg.to_string() },
+    );
+}
+
+fn check_hook(h: &str) -> Result<(), String> {
+    let h = h.trim();
+    if h.starts_with("https://discord.com/api/webhooks/")
+        || h.starts_with("https://discordapp.com/api/webhooks/")
+    {
+        Ok(())
+    } else {
+        Err("Webhook Discord belum diisi atau formatnya salah (Pengaturan)".into())
+    }
+}
+
+/// Terima ID polos atau link "Copy Link" thread: https://discord.com/channels/GUILD/THREAD[/MSG]
+fn parse_thread_id(s: &str) -> Result<Option<String>, String> {
+    let t = s.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let id = if t.chars().all(|c| c.is_ascii_digit()) {
+        t.to_string()
+    } else {
+        let after = t
+            .split("/channels/")
+            .nth(1)
+            .ok_or("Link thread tidak valid. Pakai Copy Link dari thread di Discord.")?;
+        after
+            .split(|c: char| c == '/' || c == '?' || c == '#')
+            .nth(1)
+            .unwrap_or("")
+            .to_string()
+    };
+    if id.len() < 15 || id.len() > 21 || !id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("ID thread tidak valid".into());
+    }
+    Ok(Some(id))
+}
+
+/// POST ke webhook lewat curl.exe (bawaan Windows 10/11), tanpa dependensi tambahan.
+fn post_webhook(
+    hook: &str,
+    thread: Option<&str>,
+    file: Option<&PathBuf>,
+    content: &str,
+) -> Result<(), String> {
+    let mut url = hook.trim().to_string();
+    url.push_str(if url.contains('?') { "&" } else { "?" });
+    url.push_str("wait=true");
+    if let Some(t) = thread {
+        url.push_str("&thread_id=");
+        url.push_str(t);
+    }
+    let payload = serde_json::json!({
+        "content": content,
+        "allowed_mentions": { "parse": [] }
+    })
+    .to_string();
+    let resp = std::env::temp_dir().join(format!(
+        "warclip_resp_{}.json",
+        chrono::Local::now().timestamp_millis()
+    ));
+
+    let mut c = ff("curl.exe");
+    c.args(["-sS", "--max-time", "900", "-o"])
+        .arg(&resp)
+        .args(["-w", "%{http_code}"])
+        .arg("--form-string")
+        .arg(format!("payload_json={}", payload));
+    if let Some(f) = file {
+        c.arg("-F").arg(format!("files[0]=@\"{}\"", f.to_string_lossy()));
+    }
+    c.arg(&url).stdin(Stdio::null());
+    let out = c.output().map_err(|e| format!("curl.exe gagal jalan: {}", e))?;
+    let code = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let body = fs::read_to_string(&resp).unwrap_or_default();
+    let _ = fs::remove_file(&resp);
+
+    if code == "200" || code == "204" {
+        return Ok(());
+    }
+    let msg = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(|s| s.to_string()))
+        .unwrap_or_else(|| String::from_utf8_lossy(&out.stderr).trim().to_string());
+    Err(format!("Discord {}: {}", if code.is_empty() { "?" } else { &code }, msg))
+}
+
+/// Kompres ke ≤ target_mb (bitrate dihitung dari durasi). Menolak kalau kualitasnya tidak layak.
+fn compress_clip(
+    ffmpeg: &str,
+    enc: &str,
+    src: &PathBuf,
+    dst: &PathBuf,
+    target_mb: u32,
+) -> Result<(), String> {
+    let info = ff(ffmpeg)
+        .args(["-hide_banner", "-i"])
+        .arg(src)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&info.stderr).to_string();
+    let dur = text
+        .split("Duration: ")
+        .nth(1)
+        .and_then(|r| {
+            let t = r.split(',').next()?;
+            let p: Vec<f64> = t.trim().split(':').filter_map(|x| x.parse().ok()).collect();
+            if p.len() == 3 {
+                Some(p[0] * 3600.0 + p[1] * 60.0 + p[2])
+            } else {
+                None
+            }
+        })
+        .ok_or("Gagal membaca durasi clip")?;
+
+    let total_kbps = (target_mb as f64 * 8192.0 * 0.90 / dur.max(1.0)) as i64;
+    let v = (total_kbps - 96).max(0) as u32;
+    if v < 250 {
+        return Err(format!(
+            "Terlalu panjang ({:.0} dtk) untuk dikompres ke {} MB tanpa merusak kualitas. Potong dulu atau naikkan batas upload.",
+            dur, target_mb
+        ));
+    }
+    let mut c = ff(ffmpeg);
+    c.args(["-hide_banner", "-loglevel", "error", "-y", "-i"]).arg(src);
+    if v < 700 {
+        c.args(["-vf", "scale=-2:480"]);
+    } else if v < 3000 {
+        c.args(["-vf", "scale=-2:720"]);
+    }
+    if enc == "h264_nvenc" {
+        c.args(["-c:v", "h264_nvenc", "-preset", "p4"]);
+    } else {
+        c.args(["-c:v", "libx264", "-preset", "veryfast"]);
+    }
+    c.arg("-b:v").arg(format!("{}k", v));
+    c.arg("-maxrate").arg(format!("{}k", v));
+    c.arg("-bufsize").arg(format!("{}k", v * 2));
+    c.args(["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"]).arg(dst);
+    let ok = c.stdin(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+    if !ok || !dst.exists() {
+        return Err("Gagal mengompres video".into());
+    }
+    let size = fs::metadata(dst).map(|m| m.len()).unwrap_or(u64::MAX);
+    if size > target_mb as u64 * 1_048_576 {
+        return Err("Hasil kompres masih melebihi batas upload".into());
+    }
+    Ok(())
+}
+
+/// Kirim clip terpilih ke thread Discord. Clip yang melebihi batas dikompres otomatis.
+#[tauri::command]
+async fn send_discord(
+    app: AppHandle,
+    sh: State<'_, Shared>,
+    names: Vec<String>,
+    thread: String,
+    message: String,
+) -> Result<(), String> {
+    let (ffmpeg, out, enc, hook, limit) = {
+        let e = sh.lock().unwrap();
+        (
+            e.settings.ffmpeg_path.clone(),
+            e.settings.out_dir.clone(),
+            e.settings.encoder.clone(),
+            e.settings.discord_webhook.clone(),
+            e.settings.discord_mb.max(1),
+        )
+    };
+    check_hook(&hook)?;
+    let tid = parse_thread_id(&thread)?;
+    let limit_bytes = limit as u64 * 1_048_576 * 98 / 100;
+
+    for (i, name) in names.iter().enumerate() {
+        if !safe_name(name) {
+            evt(&app, name, "error", "Nama file tidak valid");
+            continue;
+        }
+        let src = PathBuf::from(&out).join(name);
+        let size = match fs::metadata(&src) {
+            Ok(m) => m.len(),
+            Err(e) => {
+                evt(&app, name, "error", &e.to_string());
+                continue;
+            }
+        };
+        let mut file = src.clone();
+        if size > limit_bytes {
+            evt(&app, name, "compress", &format!("Mengompres ke ≤ {} MB…", limit));
+            let dst = PathBuf::from(&out).join(format!(
+                "{}_dc{}mb.mp4",
+                name.trim_end_matches(".mp4"),
+                limit
+            ));
+            let reuse = fs::metadata(&dst).map(|m| m.len() <= limit_bytes).unwrap_or(false);
+            if !reuse {
+                if let Err(e) = compress_clip(&ffmpeg, &enc, &src, &dst, limit) {
+                    evt(&app, name, "error", &e);
+                    continue;
+                }
+            }
+            file = dst;
+        }
+        evt(&app, name, "upload", "Mengirim…");
+        let content = if i == 0 { message.clone() } else { String::new() };
+        match post_webhook(&hook, tid.as_deref(), Some(&file), &content) {
+            Ok(()) => {
+                tag_clip(&out, name, Some("terkirim"));
+                evt(&app, name, "done", "");
+            }
+            Err(e) => evt(&app, name, "error", &e),
+        }
+    }
+    let _ = app.emit("clips-changed", ());
+    Ok(())
+}
+
+/// Kirim pesan uji (tanpa file) ke thread untuk mengecek webhook dan thread.
+#[tauri::command]
+async fn discord_test(sh: State<'_, Shared>, thread: String) -> Result<(), String> {
+    let hook = sh.lock().unwrap().settings.discord_webhook.clone();
+    check_hook(&hook)?;
+    let tid = parse_thread_id(&thread)?;
+    post_webhook(&hook, tid.as_deref(), None, "✅ WarClip terhubung (pesan tes)")
+}
+
+
+// ───────────────────────── Relay (daftar thread dari hosting) ─────────────────────────
+
+fn relay_url(base: &str, action: &str) -> Result<String, String> {
+    let b = base.trim();
+    if !(b.starts_with("https://") || b.starts_with("http://localhost") || b.starts_with("http://127.0.0.1")) {
+        return Err("URL relay harus diawali https:// (Pengaturan → Discord)".into());
+    }
+    // folder tanpa "/" di akhir bikin server redirect (301) dan curl tidak mengikutinya
+    let b = if !b.contains('?') && !b.ends_with('/') && !b.ends_with(".php") {
+        format!("{}/", b)
+    } else {
+        b.to_string()
+    };
+    Ok(format!("{}{}a={}", b, if b.contains('?') { "&" } else { "?" }, action))
+}
+
+fn relay_call(base: &str, key: &str, action: &str, body: Option<String>) -> Result<serde_json::Value, String> {
+    if key.trim().is_empty() {
+        return Err("Kunci relay belum diisi (Pengaturan → Discord)".into());
+    }
+    let url = relay_url(base, action)?;
+    let stamp = chrono::Local::now().timestamp_millis();
+    let tmp = std::env::temp_dir();
+    let hdr = tmp.join(format!("warclip_h_{}.txt", stamp));
+    let resp = tmp.join(format!("warclip_r_{}.json", stamp));
+    let bodyf = tmp.join(format!("warclip_b_{}.json", stamp));
+    // kunci lewat file header supaya tidak tampil di daftar proses
+    fs::write(&hdr, format!("X-WarClip-Key: {}\r\nContent-Type: application/json\r\n", key.trim()))
+        .map_err(|e| e.to_string())?;
+    let mut c = ff("curl.exe");
+    c.args(["-sS", "--max-time", "30", "-o"]).arg(&resp).args(["-w", "%{http_code}", "-H"]);
+    c.arg(format!("@{}", hdr.to_string_lossy()));
+    if let Some(b) = &body {
+        fs::write(&bodyf, b).map_err(|e| e.to_string())?;
+        c.args(["-X", "POST", "--data-binary"]).arg(format!("@{}", bodyf.to_string_lossy()));
+    }
+    c.arg(&url).stdin(Stdio::null());
+    let out = c.output();
+    let text = fs::read_to_string(&resp).unwrap_or_default();
+    let _ = fs::remove_file(&hdr);
+    let _ = fs::remove_file(&resp);
+    let _ = fs::remove_file(&bodyf);
+    let out = out.map_err(|e| format!("curl.exe gagal jalan: {}", e))?;
+    let code = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+    if code != "200" {
+        let m = json.get("error").and_then(|v| v.as_str()).map(|s| s.to_string()).unwrap_or_else(|| {
+            let e = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            if e.is_empty() { format!("HTTP {}", if code.is_empty() { "?" } else { &code }) } else { e }
+        });
+        return Err(format!("Relay: {}", m));
+    }
+    Ok(json)
+}
+
+#[derive(Serialize, Clone)]
+struct ThreadItem {
+    id: String,
+    name: String,
+}
+
+#[tauri::command]
+async fn list_threads(sh: State<'_, Shared>) -> Result<Vec<ThreadItem>, String> {
+    let (u, k) = {
+        let e = sh.lock().unwrap();
+        (e.settings.relay_url.clone(), e.settings.relay_key.clone())
+    };
+    let j = relay_call(&u, &k, "list", None)?;
+    let arr = j.get("threads").and_then(|v| v.as_array()).ok_or("Balasan relay tidak dikenal")?;
+    Ok(arr
+        .iter()
+        .filter_map(|t| {
+            Some(ThreadItem {
+                id: t.get("id")?.as_str()?.to_string(),
+                name: t.get("name")?.as_str()?.to_string(),
+            })
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn create_thread(sh: State<'_, Shared>, name: String) -> Result<ThreadItem, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err("Nama thread 1-100 karakter".into());
+    }
+    let (u, k) = {
+        let e = sh.lock().unwrap();
+        (e.settings.relay_url.clone(), e.settings.relay_key.clone())
+    };
+    let j = relay_call(&u, &k, "create", Some(serde_json::json!({ "name": name }).to_string()))?;
+    Ok(ThreadItem {
+        id: j.get("id").and_then(|v| v.as_str()).ok_or("Balasan relay tidak dikenal")?.to_string(),
+        name: j.get("name").and_then(|v| v.as_str()).unwrap_or(&name).to_string(),
+    })
+}
+
+// ───────────────────────── Event dari game (kill / death) ─────────────────────────
+
+/// Server HTTP mini di 127.0.0.1 yang menerima `GET /event?type=kill|death|clip`.
+/// Dikirim oleh resource FiveM (folder fivem-resource). Cooldown 10 detik agar tidak spam.
+fn spawn_event_server(app: AppHandle) {
+    thread::spawn(move || {
+        let port = app.state::<Shared>().lock().unwrap().settings.event_port;
+        let listener = match std::net::TcpListener::bind(("127.0.0.1", port)) {
+            Ok(l) => l,
+            Err(_) => return,
+        };
+        let mut last: Option<Instant> = None;
+        for conn in listener.incoming() {
+            let mut s = match conn {
+                Ok(s) => s,
+                Err(_) => continue,
+            };
+            let _ = s.set_read_timeout(Some(Duration::from_millis(500)));
+            let mut buf = [0u8; 1024];
+            let n = std::io::Read::read(&mut s, &mut buf).unwrap_or(0);
+            let _ = s.write_all(
+                b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+            );
+            drop(s);
+
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let kind = req
+                .lines()
+                .next()
+                .and_then(|l| l.split("type=").nth(1))
+                .map(|t| {
+                    t.split(|c: char| c == ' ' || c == '&')
+                        .next()
+                        .unwrap_or("")
+                        .to_string()
+                })
+                .unwrap_or_default();
+
+            let sh = app.state::<Shared>().inner().clone();
+            let (on, k, d) = {
+                let e = sh.lock().unwrap();
+                (e.settings.event_on, e.settings.event_kill, e.settings.event_death)
+            };
+            let want = (kind == "kill" && k) || (kind == "death" && d) || kind == "clip";
+            if !on || !want {
+                continue;
+            }
+            if last.map(|t| t.elapsed() < Duration::from_secs(10)).unwrap_or(false) {
+                continue;
+            }
+            last = Some(Instant::now());
+            if let Err(e) = save_clip_tagged(&app, &sh, 0, Some(kind.clone())) {
+                let _ = app.emit("toast", e);
+            }
+        }
+    });
+}
+
+#[derive(Serialize)]
+struct Report {
+    ffmpeg_ok: bool,
+    settings: Settings,
+}
+
+/// Deteksi otomatis: ffmpeg, encoder GPU, metode capture, audio, resolusi, bitrate.
+#[tauri::command]
+async fn auto_detect(app: AppHandle, sh: State<'_, Shared>) -> Result<Report, String> {
+    let mut s = sh.lock().unwrap().settings.clone();
+    if let Ok(Some(m)) = app.primary_monitor() {
+        s.screen_w = m.size().width;
+        s.screen_h = m.size().height;
+    }
+    let found = find_ffmpeg(&s.ffmpeg_path);
+    if let Some(p) = &found {
+        s.ffmpeg_path = p.clone();
+        s.encoder = detect_encoder(p);
+        s.capture = detect_capture(p, s.monitor);
+        s.audio_device = detect_audio(p);
+        s.configured = true;
+    }
+    finalize(&mut s);
+    {
+        let mut e = sh.lock().unwrap();
+        if let Ok(json) = serde_json::to_string_pretty(&s) {
+            let _ = fs::write(&e.config_path, json);
+        }
+        e.settings = s.clone();
+    }
+    Ok(Report { ffmpeg_ok: found.is_some(), settings: s })
+}
+
+// ───────────────────────── Bip, deteksi game, tray ─────────────────────────
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn Beep(freq: u32, ms: u32) -> i32;
+}
+
+/// Bip singkat (tanpa file suara). Jangan dipanggil saat memegang lock Engine.
+fn beep(app: &AppHandle, freq: u32, ms: u32) {
+    let on = app
+        .try_state::<Shared>()
+        .map(|s| s.lock().unwrap().settings.sound)
+        .unwrap_or(true);
+    if !on {
+        return;
+    }
+    #[cfg(windows)]
+    thread::spawn(move || unsafe {
+        Beep(freq, ms);
+    });
+    #[cfg(not(windows))]
+    {
+        let _ = (freq, ms);
+    }
+}
+
+fn game_running() -> bool {
+    ff("tasklist")
+        .args(["/FI", "IMAGENAME eq FiveM*", "/NH"])
+        .stdin(Stdio::null())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("GTAProcess"))
+        .unwrap_or(false)
+}
+
+/// Cek proses FiveM tiap 5 detik (hampir tanpa beban). Hanya bereaksi saat status berubah.
+fn spawn_game_watcher(app: AppHandle) {
+    thread::spawn(move || {
+        let mut was = false;
+        let mut auto = false;
+        loop {
+            thread::sleep(Duration::from_secs(5));
+            let sh = app.state::<Shared>().inner().clone();
+            let enabled = sh.lock().unwrap().settings.auto_game;
+            if !enabled {
+                was = false;
+                continue;
+            }
+            let now = game_running();
+            if now && !was {
+                let off = sh.lock().unwrap().child.is_none();
+                if off && start_engine(&sh).is_ok() {
+                    auto = true;
+                    let _ = app.emit("toast", "FiveM terdeteksi, siaga dinyalakan");
+                }
+            } else if !now && was && auto {
+                let idle = sh.lock().unwrap().rec_start.is_none();
+                if idle {
+                    stop_engine(&sh);
+                    let _ = app.emit("toast", "FiveM ditutup, siaga dimatikan");
+                }
+                auto = false;
+            }
+            was = now;
+        }
+    });
+}
+
+/// Buka jendela UI. Jendela dibuat ulang bila sebelumnya ditutup (memori WebView dilepas saat tertutup).
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    if let Some(cfg) = app.config().app.windows.first() {
+        if let Ok(b) = tauri::WebviewWindowBuilder::from_config(app, cfg) {
+            let _ = b.build();
+        }
+    }
+}
+
+// ───────────────────────── Main ─────────────────────────
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .setup(|app| {
+            let dir = app.path().app_config_dir()?;
+            let _ = fs::create_dir_all(&dir);
+            let cfg = dir.join("settings.json");
+            let settings: Settings = fs::read_to_string(&cfg)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+
+            app.manage(Arc::new(Mutex::new(Engine {
+                child: None,
+                seg_dir: PathBuf::new(),
+                settings: settings.clone(),
+                rec_start: None,
+                rec_began: None,
+                stop_flag: Arc::new(AtomicBool::new(true)),
+                config_path: cfg,
+            })));
+
+            if let Err(e) = register_hotkeys(app.handle(), &settings) {
+                eprintln!("{}", e);
+            }
+
+            // tray: app tetap jalan di background walau jendela ditutup
+            let m_open = MenuItem::with_id(app, "open", "Buka WarClip", true, None::<&str>)?;
+            let m_clip = MenuItem::with_id(app, "clip", "Simpan clip", true, None::<&str>)?;
+            let m_rec = MenuItem::with_id(app, "rec", "Rekam penuh (mulai/stop)", true, None::<&str>)?;
+            let m_quit = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&m_open, &m_clip, &m_rec, &m_quit])?;
+            let mut tb = TrayIconBuilder::new()
+                .tooltip("WarClip")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, ev| match ev.id.as_ref() {
+                    "open" => show_main(app),
+                    "clip" => {
+                        let sh = app.state::<Shared>().inner().clone();
+                        if let Err(e) = save_clip_impl(app, &sh, 0) {
+                            let _ = app.emit("toast", e);
+                        }
+                    }
+                    "rec" => {
+                        let sh = app.state::<Shared>().inner().clone();
+                        if let Err(e) = toggle_record_impl(app, &sh) {
+                            let _ = app.emit("toast", e);
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, ev| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = ev
+                    {
+                        show_main(tray.app_handle());
+                    }
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tb = tb.icon(icon.clone());
+            }
+            tb.build(app)?;
+
+            spawn_game_watcher(app.handle().clone());
+            spawn_event_server(app.handle().clone());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            start_buffer,
+            stop_buffer,
+            save_clip,
+            toggle_record,
+            status,
+            list_clips,
+            reveal,
+            auto_detect,
+            set_meta,
+            delete_clip,
+            trim_clip,
+            copy_clip,
+            copy_small,
+            send_discord,
+            discord_test,
+            list_threads,
+            create_thread
+        ])
+        .build(tauri::generate_context!())
+        .expect("gagal build WarClip")
+        .run(|app, ev| match ev {
+            // tutup jendela = hanya menutup UI; proses tetap hidup di tray
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                if code.is_none() {
+                    api.prevent_exit();
+                }
+            }
+            tauri::RunEvent::Exit => {
+                if let Some(sh) = app.try_state::<Shared>() {
+                    stop_engine(sh.inner());
+                }
+            }
+            _ => {}
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thread_id_from_link_and_digits() {
+        let id = "1498213151592123456";
+        assert_eq!(parse_thread_id(id).unwrap().as_deref(), Some(id));
+        let link = format!("https://discord.com/channels/111111111111111111/{}", id);
+        assert_eq!(parse_thread_id(&link).unwrap().as_deref(), Some(id));
+        let msg = format!("https://discord.com/channels/111111111111111111/{}/999999999999999999", id);
+        assert_eq!(parse_thread_id(&msg).unwrap().as_deref(), Some(id));
+        assert_eq!(parse_thread_id("  ").unwrap(), None);
+        assert!(parse_thread_id("halo").is_err());
+        assert!(parse_thread_id("123").is_err());
+    }
+
+    #[test]
+    fn relay_urls() {
+        assert_eq!(relay_url("https://a.id/warclip/", "list").unwrap(), "https://a.id/warclip/?a=list");
+        assert_eq!(relay_url("https://a.id/x.php?v=1", "create").unwrap(), "https://a.id/x.php?v=1&a=create");
+        assert_eq!(relay_url("https://a.id/warclip", "list").unwrap(), "https://a.id/warclip/?a=list");
+        assert_eq!(relay_url("https://a.id/warclip/index.php", "list").unwrap(), "https://a.id/warclip/index.php?a=list");
+        assert!(relay_url("ftp://a.id", "list").is_err());
+        assert!(relay_url("http://evil.com/", "list").is_err());
+    }
+
+    #[test]
+    fn hook_and_names() {
+        assert!(check_hook("https://discord.com/api/webhooks/1/abc").is_ok());
+        assert!(check_hook("https://evil.example/api/webhooks/1/abc").is_err());
+        assert!(safe_name("war_20261225_101500.mp4"));
+        assert!(!safe_name("..\\x.mp4"));
+        assert!(!safe_name("a/b.mp4"));
+    }
+}

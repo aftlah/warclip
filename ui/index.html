@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WarClip</title>
+<style>
+  :root{
+    --bg:#0a0b0e; --panel:#12141a; --panel2:#171a21; --line:#232731; --text:#eceef3; --mute:#8b93a5;
+    --accent:#ff4d2e; --accent2:#ff7a3d; --ok:#34d399; --rec:#ef4444; --warn:#fbbf24; --star:#fbbf24;
+  }
+  *{box-sizing:border-box;margin:0}
+  html,body{height:100%}
+  body{background:radial-gradient(900px 500px at 15% -10%,#1b1410 0,transparent 60%),var(--bg);color:var(--text);font:14px/1.5 system-ui,"Segoe UI",sans-serif;overflow:hidden}
+  button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+  button:disabled{opacity:.5;cursor:default}
+  .app{height:100%;display:flex;flex-direction:column;padding:18px 22px;gap:16px}
+
+  header{display:flex;align-items:center;justify-content:space-between}
+  .brand{font-weight:800;letter-spacing:1px;font-size:18px}
+  .brand b{color:var(--accent)}
+  .chip{display:flex;align-items:center;gap:8px;padding:5px 14px;border-radius:99px;background:var(--panel);border:1px solid var(--line);font-size:12.5px;color:var(--mute)}
+  .chip i{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+  .chip.ready{color:var(--text)} .chip.ready i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+  .chip.rec{color:var(--text)} .chip.rec i{background:var(--rec);animation:blink 1s infinite}
+  @keyframes blink{50%{opacity:.25}}
+
+  .layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(340px,1fr) minmax(360px,1.1fr);gap:16px}
+  @media(max-width:860px){.layout{grid-template-columns:1fr;overflow:auto}body{overflow:auto}}
+  .col{display:flex;flex-direction:column;gap:14px;min-height:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+
+  .hero{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:26px 18px}
+  .orb{width:96px;height:96px;border-radius:50%;display:grid;place-items:center;background:var(--panel2);border:2px solid var(--line);transition:.25s}
+  .orb svg{width:38px;height:38px;fill:var(--mute);transition:.25s}
+  .orb.ready{border-color:var(--ok);box-shadow:0 0 0 6px rgba(52,211,153,.08),0 0 30px rgba(52,211,153,.2)} .orb.ready svg{fill:var(--ok)}
+  .orb.rec{border-color:var(--rec);box-shadow:0 0 0 6px rgba(239,68,68,.1),0 0 30px rgba(239,68,68,.3);animation:pulse 1.4s infinite} .orb.rec svg{fill:var(--rec)}
+  @keyframes pulse{50%{box-shadow:0 0 0 12px rgba(239,68,68,.04),0 0 40px rgba(239,68,68,.35)}}
+  .hero h2{font-size:20px}
+  .hero p{color:var(--mute);max-width:360px}
+  .bar{width:100%;max-width:360px;height:6px;border-radius:9px;background:var(--panel2);overflow:hidden;margin-top:4px}
+  .bar div{height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .6s}
+  .barlbl{font-size:12px;color:var(--mute)}
+  .main-btn{margin-top:6px;padding:12px 28px;border-radius:12px;font-weight:700;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;transition:.15s}
+  .main-btn:hover{filter:brightness(1.1);transform:translateY(-1px)}
+  .main-btn.off{background:var(--panel2);border:1px solid var(--line);color:var(--text);font-weight:600}
+
+  .actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .act{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;text-align:left;display:flex;flex-direction:column;gap:6px;transition:.15s}
+  .act:hover{border-color:#394050;background:var(--panel2)}
+  .act b{font-size:15px}
+  .act small{color:var(--mute);font-size:12.5px}
+  .act.dim{opacity:.55}
+  .act.live{border-color:var(--rec);background:rgba(239,68,68,.08)}
+  kbd{align-self:flex-start;background:#0b0c10;border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 8px;font:600 12px ui-monospace,Consolas,monospace;color:var(--text)}
+
+  .steps{display:flex;gap:10px;color:var(--mute);font-size:12.5px}
+  .steps span{flex:1;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .steps em{font-style:normal;color:var(--accent);font-weight:700;margin-right:6px}
+
+  .tabs{display:flex;gap:6px;background:var(--panel);border:1px solid var(--line);padding:4px;border-radius:12px}
+  .tab{flex:1;padding:8px;border-radius:9px;color:var(--mute);font-weight:600}
+  .tab.on{background:var(--panel2);color:var(--text)}
+  .pane{display:none;flex:1;min-height:0;overflow:auto;padding-right:2px}
+  .pane.on{display:flex;flex-direction:column;gap:14px}
+
+  /* clip list */
+  .filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+  .fchip{padding:4px 11px;border-radius:99px;border:1px solid var(--line);background:var(--panel2);color:var(--mute);font-size:12.5px}
+  .fchip.on{border-color:var(--accent);color:var(--text);background:rgba(255,77,46,.1)}
+  .clip{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+  .clip:last-child{border:0}
+  .clip .info{flex:1;min-width:0}
+  .clip .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .clip small{color:var(--mute);display:block}
+  .tag{display:inline-block;margin:3px 4px 0 0;padding:0 8px;border-radius:99px;background:rgba(255,122,61,.12);border:1px solid rgba(255,122,61,.3);color:var(--accent2);font-size:11.5px}
+  .star{font-size:19px;color:#3a3f4d;line-height:1;padding:2px 4px}
+  .star.on{color:var(--star)}
+  .ghost{padding:6px 12px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font-size:12.5px;white-space:nowrap}
+  .ghost:hover{border-color:#394050}
+  .ghost.danger{border-color:#5b2327;color:#ffb4b4}
+  .ghost.danger.arm{background:var(--rec);color:#fff;border-color:var(--rec)}
+  .empty{color:var(--mute);text-align:center;padding:30px 10px}
+
+  /* settings */
+  .field{display:flex;flex-direction:column;gap:8px}
+  .field label{font-weight:600;display:flex;justify-content:space-between}
+  .field label span{color:var(--accent2);font-weight:700}
+  .field small{color:var(--mute);font-size:12px}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  input[type=text],input[type=number],select{width:100%;background:#0c0d11;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit}
+  input:focus,select:focus{outline:none;border-color:var(--accent)}
+  .chk{display:flex;align-items:center;gap:10px;cursor:pointer}
+  .chk input{width:17px;height:17px;accent-color:var(--accent)}
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .seg button{padding:9px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);font-weight:600;color:var(--mute)}
+  .seg button.on{border-color:var(--accent);color:var(--text);background:rgba(255,77,46,.1)}
+  .keys{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .keycap{cursor:pointer;text-align:center;font:700 14px ui-monospace,Consolas,monospace;padding:10px;border-radius:9px;background:#0c0d11;border:1px dashed #3a4050}
+  .keycap.listen{border-color:var(--accent);color:var(--accent2);animation:blink 1s infinite}
+  .sys .row{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .sys .row:last-of-type{border:0}
+  .sys .row span:first-child{color:var(--mute)}
+  .ok{color:var(--ok)} .warn{color:var(--warn)}
+  details{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+  summary{cursor:pointer;font-weight:600;color:var(--mute)}
+  details .field{margin-top:12px}
+  details ol{margin:10px 0 0 18px;color:var(--mute);font-size:13px;display:flex;flex-direction:column;gap:4px}
+  code{background:#0c0d11;border:1px solid var(--line);border-radius:6px;padding:1px 7px;font:12.5px ui-monospace,Consolas,monospace;color:var(--text)}
+  code.block{display:block;padding:8px 12px;user-select:all;margin-top:8px}
+
+  /* overlays & modal */
+  #setup,#modal,#sModal{position:fixed;inset:0;display:none;place-items:center;z-index:20;padding:24px}
+  #setup{background:rgba(8,9,12,.96);text-align:center}
+  #modal{background:rgba(5,6,8,.82)}
+  #sModal{background:rgba(5,6,8,.82);z-index:25}
+  #setup.show,#modal.show,#sModal.show{display:grid}
+  .sel{width:17px;height:17px;accent-color:var(--accent);flex:none;cursor:pointer}
+  .selbar{display:none;position:sticky;bottom:0;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--accent);border-radius:12px;padding:10px 12px}
+  .selbar.show{display:flex}
+  .selbar span{flex:1;font-weight:600}
+  .sfile{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .sfile:last-child{border:0}
+  .sfile small{color:var(--mute);display:block}
+  .sst{white-space:nowrap;color:var(--mute);text-align:right;max-width:55%}
+  .sst.done{color:var(--ok)} .sst.error{color:#ffb4b4;white-space:normal} .sst.compress,.sst.upload{color:var(--accent2)}
+  textarea{width:100%;background:#0c0d11;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;resize:vertical;min-height:60px}
+  textarea:focus{outline:none;border-color:var(--accent)}
+  #setup .box{max-width:440px;display:flex;flex-direction:column;gap:12px;align-items:center}
+  .spin{width:42px;height:42px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--accent);animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .mbox{width:min(760px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:14px}
+  .mhead{display:flex;align-items:center;gap:10px;justify-content:space-between}
+  .mhead h3{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  video{width:100%;max-height:340px;background:#000;border-radius:12px}
+  .trim{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .trim .tbox{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
+  .trim b{font:700 18px ui-monospace,Consolas,monospace}
+  .rowbtn{display:flex;flex-wrap:wrap;gap:8px}
+  .tagedit{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .tagedit .tag{cursor:pointer;margin:0}
+  .tagedit input{flex:1;min-width:120px}
+  .qtag{padding:3px 10px;border-radius:99px;border:1px dashed #3a4050;color:var(--mute);font-size:12px}
+  .qtag:hover{color:var(--text);border-color:var(--accent)}
+  #err{display:none;white-space:pre-wrap;background:#2a1517;border:1px solid #5b2327;color:#ffb4b4;border-radius:12px;padding:10px 14px;font:12px ui-monospace,Consolas,monospace}
+  #toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,10px);background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--accent);padding:10px 16px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none;z-index:40;max-width:90%}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<div id="setup"><div class="box" id="setupBox"></div></div>
+
+<!-- Editor clip -->
+<div id="modal">
+  <div class="mbox">
+    <div class="mhead"><h3 id="mName"></h3><button class="ghost" id="mClose">Tutup</button></div>
+    <video id="mVid" controls preload="metadata"></video>
+
+    <div class="trim">
+      <div class="tbox"><small style="color:var(--mute)">Awal potongan</small><b id="tS">00:00.0</b><button class="ghost" id="bSetS">Tandai awal (posisi video)</button></div>
+      <div class="tbox"><small style="color:var(--mute)">Akhir potongan</small><b id="tE">00:00.0</b><button class="ghost" id="bSetE">Tandai akhir (posisi video)</button></div>
+    </div>
+    <div class="rowbtn">
+      <button class="main-btn" id="bTrim" style="margin:0;padding:9px 18px">Potong &amp; simpan sebagai clip baru</button>
+      <small style="color:var(--mute);align-self:center">Instan, tanpa re-encode. Awal bisa mundur hingga ±2 detik.</small>
+    </div>
+
+    <div class="field">
+      <label>Tag</label>
+      <div class="tagedit" id="tagEdit"></div>
+      <div class="rowbtn" id="quickTags"></div>
+    </div>
+
+    <div class="rowbtn">
+      <button class="ghost" id="bFav">☆ Favorit</button>
+      <button class="ghost" id="bCopy">Salin file</button>
+      <button class="ghost" id="bCopy10">Salin versi ≤ 10 MB</button>
+      <button class="ghost" id="bSendOne">Kirim ke Discord…</button>
+      <button class="ghost" id="bShow">Tampilkan di folder</button>
+      <button class="ghost danger" id="bDel">Hapus</button>
+    </div>
+    <small style="color:var(--mute)">“Salin” menaruh file di clipboard, lalu tinggal <kbd style="display:inline">Ctrl+V</kbd> di Discord / WhatsApp. Versi ≤ 10 MB cocok untuk Discord gratis.</small>
+  </div>
+</div>
+
+<!-- Kirim ke Discord -->
+<div id="sModal">
+  <div class="mbox">
+    <div class="mhead"><h3>Kirim ke Discord</h3><button class="ghost" id="sClose">Tutup</button></div>
+
+    <div class="field">
+      <label>Thread tujuan</label>
+      <div id="sPickBox" style="display:none">
+        <div class="rowbtn" style="gap:8px;flex-wrap:nowrap">
+          <select id="sPick" style="flex:1"></select>
+          <button class="ghost" id="sRefresh" title="Muat ulang daftar thread">↻</button>
+        </div>
+        <div class="rowbtn" id="sNewRow" style="gap:8px;flex-wrap:nowrap;margin-top:8px">
+          <input type="text" id="sNewName" placeholder="Atau buat thread baru, mis. DTF VS OMC 25-12-26" style="flex:1">
+          <button class="ghost" id="sNew">Buat</button>
+        </div>
+        <small id="sManualHint">Atau tempel link thread manual:</small>
+      </div>
+      <input type="text" id="sThread" placeholder="Tempel link thread (klik kanan thread → Copy Link)">
+      <div class="rowbtn" id="sRecent"></div>
+      <input type="text" id="sLabel" placeholder="Nama thread (opsional, untuk diingat) mis. DTF VS OMC" style="display:none">
+    </div>
+    <div class="field">
+      <label>Pesan (opsional)</label>
+      <textarea id="sMsg" placeholder="mis. War vs OMC, 15 kill"></textarea>
+    </div>
+    <div class="field">
+      <label>Video yang dikirim</label>
+      <div id="sList"></div>
+      <small id="sNote"></small>
+    </div>
+    <div class="rowbtn">
+      <button class="main-btn" id="sGo" style="margin:0">Kirim</button>
+      <small style="color:var(--mute);align-self:center">Tidak ada yang terkirim sebelum kamu menekan Kirim.</small>
+    </div>
+  </div>
+</div>
+
+<div class="app">
+  <header>
+    <div class="brand">WAR<b>CLIP</b></div>
+    <div class="chip" id="chip"><i></i><span id="chipTxt">Belum siaga</span></div>
+  </header>
+
+  <div id="err"></div>
+
+  <div class="layout">
+    <!-- KIRI -->
+    <div class="col">
+      <section class="card hero">
+        <div class="orb" id="orb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg></div>
+        <h2 id="hTitle">Belum siaga</h2>
+        <p id="hDesc">Nyalakan supaya WarClip merekam di background.</p>
+        <div class="bar" id="barWrap" style="display:none"><div id="bar"></div></div>
+        <div class="barlbl" id="barLbl"></div>
+        <button class="main-btn" id="bMain">Nyalakan Siaga</button>
+      </section>
+
+      <div class="actions">
+        <button class="act" id="bClip">
+          <kbd id="kClip">F9</kbd>
+          <b>Simpan Clip</b>
+          <small id="clipHint">Simpan beberapa detik terakhir</small>
+        </button>
+        <button class="act" id="bRec">
+          <kbd id="kRec">F10</kbd>
+          <b id="recTitle">Rekam Penuh</b>
+          <small id="recHint">Dari mulai sampai berhenti</small>
+        </button>
+      </div>
+
+      <div class="steps">
+        <span><em>1</em>Nyalakan siaga</span>
+        <span><em>2</em>Main / war</span>
+        <span><em>3</em>Tekan tombol clip</span>
+      </div>
+    </div>
+
+    <!-- KANAN -->
+    <div class="col">
+      <div class="tabs">
+        <button class="tab on" data-p="pClips">Clip saya</button>
+        <button class="tab" data-p="pSet">Pengaturan</button>
+      </div>
+
+      <div class="pane on card" id="pClips">
+        <div class="filters" id="filters"></div>
+        <div id="clips"></div>
+        <div class="selbar" id="selbar">
+          <span id="selTxt"></span>
+          <button class="main-btn" id="bSendSel" style="margin:0;padding:8px 16px">Kirim ke Discord</button>
+          <button class="ghost" id="bSelClear">Batal</button>
+        </div>
+        <button class="ghost" id="bFolder" style="align-self:flex-start">Buka folder clip</button>
+      </div>
+
+      <div class="pane" id="pSet">
+        <div class="card" style="display:flex;flex-direction:column;gap:18px">
+          <div class="field">
+            <label>Kualitas video</label>
+            <div class="seg" id="qSeg">
+              <button data-q="hemat">Hemat</button>
+              <button data-q="standar">Standar</button>
+              <button data-q="tinggi">Tinggi</button>
+            </div>
+            <small id="qHint"></small>
+          </div>
+          <div class="field">
+            <label>Durasi tiap clip <span id="vClip"></span></label>
+            <input type="range" id="clip_secs" min="10" max="120" step="2">
+            <small>Berapa detik ke belakang yang disimpan saat tombol clip ditekan.</small>
+          </div>
+          <div class="field">
+            <label>Riwayat siaga <span id="vBuf"></span></label>
+            <input type="range" id="buffer_secs" min="30" max="300" step="10">
+            <small>Seberapa jauh ke belakang WarClip mengingat. Harus lebih besar dari durasi clip.</small>
+          </div>
+          <div class="field">
+            <label>Tombol pintas</label>
+            <div class="keys">
+              <div><div class="keycap" id="hkClip"></div><small>Simpan clip · klik lalu tekan tombol</small></div>
+              <div><div class="keycap" id="hkRec"></div><small>Rekam penuh · klik lalu tekan tombol</small></div>
+            </div>
+          </div>
+          <div class="field">
+            <label>Rekam sedikit setelah tombol ditekan <span id="vAfter"></span></label>
+            <input type="range" id="after_secs" min="0" max="15" step="1">
+            <small>Berguna kalau kamu menekan tombol sesaat setelah momen terjadi, jadi bagian "setelahnya" ikut tersimpan.</small>
+          </div>
+          <label class="chk"><input type="checkbox" id="auto_game"> Siaga otomatis saat FiveM dibuka dan mati saat ditutup</label>
+          <label class="chk"><input type="checkbox" id="sound"> Bunyi bip saat clip tersimpan</label>
+          <div class="field">
+            <label>Folder hasil</label>
+            <input type="text" id="out_dir">
+          </div>
+          <div class="field">
+            <label>Batas ukuran folder <span id="vMax"></span></label>
+            <input type="range" id="max_gb" min="0" max="200" step="5">
+            <small>Kalau penuh, clip terlama dihapus otomatis. Clip berbintang (★ favorit) tidak pernah dihapus. 0 = tanpa batas.</small>
+          </div>
+          <small style="color:var(--mute)">Tips hemat: tutup jendela ini, WarClip tetap jalan di tray (ikon dekat jam) dan memori UI dilepas. Klik ikon tray untuk membuka lagi.</small>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;gap:14px">
+          <b>Clip otomatis dari event game</b>
+          <label class="chk"><input type="checkbox" id="event_on"> Aktifkan (menerima sinyal dari resource FiveM)</label>
+          <label class="chk"><input type="checkbox" id="event_kill"> Clip saat saya membunuh pemain</label>
+          <label class="chk"><input type="checkbox" id="event_death"> Clip saat saya mati</label>
+          <div class="rowbtn">
+            <button class="ghost" id="bTestEvt">Tes event</button>
+            <small style="color:var(--mute);align-self:center">Mengirim sinyal tes ke WarClip sendiri (siaga harus menyala).</small>
+          </div>
+          <details style="background:var(--panel2)">
+            <summary>Cara memasang resource FiveM</summary>
+            <ol>
+              <li>Salin folder <code>fivem-resource\warclip-events</code> ke folder <code>resources</code> server FiveM.</li>
+              <li>Tambahkan <code>ensure warclip-events</code> di <code>server.cfg</code>.</li>
+              <li>Nyalakan opsi di atas. Resource mengirim event ke <code id="portTxt">127.0.0.1:47890</code> di PC kamu sendiri.</li>
+            </ol>
+            <small style="color:var(--mute);display:block;margin-top:10px">Resource harus dipasang di server, jadi lakukan di server sendiri atau minta izin admin server. Clip otomatis jeda 10 detik antar event supaya tidak spam, dan diberi tag sesuai event.</small>
+          </details>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center"><b>Discord</b><button class="ghost" id="bDcLock" style="display:none"></button><small id="dcLockNote" style="display:none;color:var(--mute)">🔒 Terkunci</small></div>
+          <div class="field">
+            <label>URL webhook channel</label>
+            <input type="password" id="discord_webhook" placeholder="https://discord.com/api/webhooks/…" autocomplete="off">
+            <small>Buat di Discord: Edit Channel → Integrations → Webhooks, pilih channel induk dari thread perang (mis. war-logs). Jaga seperti password.</small>
+          </div>
+          <div class="field">
+            <label>Batas upload server</label>
+            <select id="discord_mb">
+              <option value="10">10 MB (default)</option>
+              <option value="25">25 MB (boost level 2)</option>
+              <option value="50">50 MB (boost level 3)</option>
+              <option value="100">100 MB</option>
+            </select>
+            <small>Clip yang lebih besar dikompres otomatis ke batas ini sebelum dikirim.</small>
+          </div>
+          <div class="field">
+            <label>Relay thread (hosting)</label>
+            <input type="text" id="relay_url" placeholder="https://domainmu.com/warclip/" autocomplete="off">
+            <input type="password" id="relay_key" placeholder="Kunci relay (app_key)" autocomplete="off" style="margin-top:8px">
+            <small>Opsional. Kalau diisi, thread muncul sebagai daftar pilihan saat kirim clip.</small>
+          </div>
+          <div class="field">
+            <label>Tes koneksi</label>
+            <input type="text" id="dcTestThread" placeholder="Link thread untuk dites">
+            <div class="rowbtn"><button class="ghost" id="bDcTest">Kirim pesan tes</button></div>
+          </div>
+        </div>
+
+        <div class="card sys">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <b>Sistem terdeteksi otomatis</b>
+            <button class="ghost" id="bDetect">Deteksi ulang</button>
+          </div>
+          <div id="sysRows"></div>
+        </div>
+
+        <details>
+          <summary>Lanjutan (biasanya tidak perlu diubah)</summary>
+          <div class="field"><label>FPS</label>
+            <select id="fps"><option value="30">30</option><option value="60">60</option></select></div>
+          <div class="field"><label>Encoder</label>
+            <select id="encoder">
+              <option value="h264_nvenc">NVIDIA NVENC</option><option value="h264_amf">AMD AMF</option>
+              <option value="h264_qsv">Intel QSV</option><option value="libx264">CPU x264 (berat)</option>
+            </select></div>
+          <div class="field"><label>Metode capture</label>
+            <select id="capture"><option value="ddagrab">GPU (ddagrab)</option><option value="gdigrab">Standar (gdigrab)</option></select></div>
+          <div class="field"><label>Monitor ke-</label><input type="number" id="monitor" min="0"></div>
+          <div class="field"><label>Perangkat audio</label><input type="text" id="audio_device" placeholder="kosong = tanpa suara"></div>
+          <div class="field"><label>Lokasi ffmpeg</label><input type="text" id="ffmpeg_path"></div>
+        </details>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const { invoke, convertFileSrc } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const $ = id => document.getElementById(id);
+let S = null;
+let st = {buffering:false, recording:false, segments:0, rec_secs:0};
+let clips = [];
+const sel = new Set();          // clip yang dicentang untuk dikirim
+let sendNames = [], sendBusy = false;
+let filter = {fav:false, tag:null};
+let cur = null;                 // clip yang sedang dibuka di editor
+let trimS = 0, trimE = 0;
+const RESTART = ['quality','fps','encoder','capture','monitor','audio_device','ffmpeg_path','out_dir'];
+const ENC = {h264_nvenc:'NVIDIA NVENC (GPU)', h264_amf:'AMD AMF (GPU)', h264_qsv:'Intel QSV (GPU)', libx264:'CPU x264 (lebih berat)'};
+const QHINT = {hemat:'File kecil, gambar cukup jelas.', standar:'Seimbang antara kualitas dan ukuran.', tinggi:'Paling tajam, file paling besar.'};
+const QUICK = ['kill','war','lucu','fail'];
+
+const nice = k => k.replace('CommandOrControl','Ctrl');
+const mmss = s => String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
+const tfmt = t => { const m=Math.floor(t/60), s=(t%60).toFixed(1); return String(m).padStart(2,'0')+':'+(s<10?'0':'')+s; };
+function toast(m){ const t=$('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('show'),3000); }
+function showErr(m){ const e=$('err'); if(m){e.textContent=m;e.style.display='block'}else e.style.display='none'; }
+const esc = s => s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ───── deteksi otomatis ───── */
+async function runDetect(first){
+  const o=$('setup'), b=$('setupBox');
+  b.innerHTML='<div class="spin"></div><h2>Menyiapkan sistem…</h2><p style="color:var(--mute)">Mengecek GPU, layar, dan audio. Sekitar beberapa detik.</p>';
+  o.classList.add('show');
+  let r; try{ r=await invoke('auto_detect'); }catch(e){ r=null; }
+  if(r && r.ffmpeg_ok){ S=r.settings; o.classList.remove('show'); render(); toast('Sistem siap dipakai'); }
+  else{
+    b.innerHTML='<h2>FFmpeg belum ditemukan</h2><p style="color:var(--mute)">WarClip butuh FFmpeg untuk merekam. Install sekali saja lewat PowerShell, lalu klik Cek lagi.</p><code class="block">winget install Gyan.FFmpeg</code><div style="display:flex;gap:10px"><button class="main-btn" id="bRetry">Cek lagi</button>'+(first?'':'<button class="ghost" id="bClose">Tutup</button>')+'</div>';
+    $('bRetry').onclick=()=>runDetect(first);
+    if($('bClose')) $('bClose').onclick=()=>o.classList.remove('show');
+  }
+}
+
+/* ───── render ───── */
+function render(){
+  if(!S) return;
+  $('kClip').textContent=nice(S.hotkey_clip); $('kRec').textContent=nice(S.hotkey_record);
+  $('hkClip').textContent=nice(S.hotkey_clip); $('hkRec').textContent=nice(S.hotkey_record);
+  $('clipHint').textContent=`${S.clip_secs} detik terakhir`;
+  document.querySelectorAll('#qSeg button').forEach(b=>b.classList.toggle('on',b.dataset.q===S.quality));
+  $('qHint').textContent=`${QHINT[S.quality]} (≈ ${(S.bitrate_kbps/1000).toFixed(1)} Mbps)`;
+  $('clip_secs').value=S.clip_secs; $('vClip').textContent=S.clip_secs+' detik';
+  $('buffer_secs').value=S.buffer_secs; $('vBuf').textContent=S.buffer_secs+' detik';
+  $('after_secs').value=S.after_secs; $('vAfter').textContent=S.after_secs?S.after_secs+' detik':'mati';
+  $('max_gb').value=S.max_gb; $('vMax').textContent=S.max_gb?S.max_gb+' GB':'tanpa batas';
+  ['auto_game','sound','event_on','event_kill','event_death'].forEach(k=>$(k).checked=S[k]);
+  if(document.activeElement!==$('discord_webhook')) $('discord_webhook').value=S.discord_webhook||'';
+  $('discord_mb').value=String(S.discord_mb||10);
+  if(document.activeElement!==$('relay_url')) $('relay_url').value=S.relay_url||'';
+  if(document.activeElement!==$('relay_key')) $('relay_key').value=S.relay_key||'';
+  applyDcLock();
+  $('portTxt').textContent='127.0.0.1:'+S.event_port;
+  ['out_dir','fps','encoder','capture','monitor','audio_device','ffmpeg_path'].forEach(k=>{ if(document.activeElement!==$(k)) $(k).value=S[k]; });
+  const rows=[
+    ['FFmpeg','<span class="ok">✓ Siap</span>'],
+    ['Encoder', S.encoder==='libx264'?`<span class="warn">${ENC[S.encoder]}</span>`:`<span class="ok">✓ ${ENC[S.encoder]||S.encoder}</span>`],
+    ['Capture', S.capture==='ddagrab'?'<span class="ok">✓ GPU (ringan)</span>':'<span class="warn">Standar</span>'],
+    ['Audio', S.audio_device?`<span class="ok">✓ ${esc(S.audio_device)}</span>`:'<span class="warn">Tanpa suara</span>'],
+    ['Layar', `${S.screen_w}×${S.screen_h} · ${S.fps} FPS`],
+  ];
+  $('sysRows').innerHTML=rows.map(r=>`<div class="row"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('');
+  paintStatus();
+}
+
+function paintStatus(){
+  if(!S) return;
+  $('orb').className='orb'+(st.recording?' rec':st.buffering?' ready':'');
+  $('chip').className='chip'+(st.recording?' rec':st.buffering?' ready':'');
+  if(st.recording){
+    $('chipTxt').textContent='Merekam '+mmss(st.rec_secs);
+    $('hTitle').textContent='Merekam penuh';
+    $('hDesc').textContent='Semua yang tampil di layar direkam sampai kamu menekan stop.';
+  }else if(st.buffering){
+    $('chipTxt').textContent='Siaga';
+    $('hTitle').textContent='Siaga — merekam di background';
+    $('hDesc').textContent=`Tekan ${nice(S.hotkey_clip)} kapan saja untuk menyimpan ${S.clip_secs} detik terakhir.`;
+  }else{
+    $('chipTxt').textContent='Belum siaga';
+    $('hTitle').textContent='Belum siaga';
+    $('hDesc').textContent='Nyalakan supaya WarClip mulai merekam di background.';
+  }
+  const showBar=st.buffering&&!st.recording;
+  $('barWrap').style.display=showBar?'block':'none';
+  if(showBar){
+    const have=Math.max(0,(st.segments-1)*2), pct=Math.min(100,have/S.buffer_secs*100);
+    $('bar').style.width=pct+'%';
+    $('barLbl').textContent=`Riwayat terisi ${Math.min(have,S.buffer_secs)} / ${S.buffer_secs} detik`;
+  }else $('barLbl').textContent='';
+  $('bMain').textContent=st.buffering?'Matikan Siaga':'Nyalakan Siaga';
+  $('bMain').className='main-btn'+(st.buffering?' off':'');
+  $('bMain').disabled=st.recording;
+  $('bClip').classList.toggle('dim',!st.buffering);
+  $('bRec').classList.toggle('live',st.recording);
+  $('recTitle').textContent=st.recording?'Stop Rekam':'Rekam Penuh';
+  $('recHint').textContent=st.recording?'Klik untuk berhenti & simpan':'Dari mulai sampai berhenti';
+}
+
+async function poll(){
+  try{ st=await invoke('status'); paintStatus(); if(st.error) showErr(st.error); }catch(e){}
+}
+
+/* ───── simpan pengaturan ───── */
+let saveT=null, needRestart=false;
+function queueSave(key){
+  if(RESTART.includes(key)) needRestart=true;
+  clearTimeout(saveT);
+  saveT=setTimeout(async()=>{
+    try{
+      await invoke('save_settings',{settings:S});
+      S=await invoke('get_settings'); render();
+      if(needRestart && st.buffering){
+        if(st.recording) toast('Perubahan berlaku setelah rekaman selesai');
+        else { await invoke('stop_buffer'); await invoke('start_buffer'); toast('Pengaturan diterapkan'); }
+      }
+    }catch(e){ showErr(String(e)); }
+    needRestart=false;
+  },450);
+}
+function setKey(k,v){ S[k]=v; render(); queueSave(k); }
+
+/* ───── daftar clip ───── */
+async function loadClips(){
+  clips = await invoke('list_clips');
+  for(const n of [...sel]) if(!clips.find(c=>c.name===n)) sel.delete(n);
+  renderClips(); updateSel();
+  if(cur){ const c=clips.find(x=>x.name===cur.name); if(c) cur=c; }
+}
+function renderClips(){
+  const tags=[...new Set(clips.flatMap(c=>c.tags))].sort();
+  const f=$('filters'); f.innerHTML='';
+  const mk=(label,on,fn)=>{ const b=document.createElement('button'); b.className='fchip'+(on?' on':''); b.textContent=label; b.onclick=fn; f.appendChild(b); };
+  mk('Semua',!filter.fav&&!filter.tag,()=>{filter={fav:false,tag:null};renderClips();});
+  mk('★ Favorit',filter.fav,()=>{filter={fav:!filter.fav,tag:null};renderClips();});
+  tags.forEach(t=>mk('#'+t,filter.tag===t,()=>{filter={fav:false,tag:filter.tag===t?null:t};renderClips();}));
+
+  let list=clips.filter(c=>(!filter.fav||c.fav)&&(!filter.tag||c.tags.includes(filter.tag)));
+  const box=$('clips');
+  if(!list.length){ box.innerHTML='<div class="empty">'+(clips.length?'Tidak ada clip yang cocok.':'Belum ada clip.<br>Nyalakan siaga, lalu tekan tombol clip saat war.')+'</div>'; return; }
+  box.innerHTML='';
+  list.slice(0,60).forEach(c=>{
+    const d=document.createElement('div'); d.className='clip';
+    const when=new Date(c.modified*1000).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+    d.innerHTML=`<input type="checkbox" class="sel" ${sel.has(c.name)?'checked':''} title="Pilih untuk dikirim"><button class="star ${c.fav?'on':''}" title="Favorit">${c.fav?'★':'☆'}</button>
+      <div class="info"><div class="nm">${esc(c.name)}</div><small>${c.size_mb.toFixed(1)} MB · ${when}</small><div>${c.tags.map(t=>`<span class="tag">#${esc(t)}</span>`).join('')}</div></div>`;
+    d.querySelector('.star').onclick=()=>saveMeta(c.name,!c.fav,c.tags);
+    d.querySelector('.sel').onchange=e=>{ e.target.checked?sel.add(c.name):sel.delete(c.name); updateSel(); };
+    const bo=document.createElement('button'); bo.className='ghost'; bo.textContent='Buka'; bo.onclick=()=>openClip(c);
+    const bc=document.createElement('button'); bc.className='ghost'; bc.textContent='Salin';
+    bc.onclick=async()=>{ try{ await invoke('copy_clip',{name:c.name}); toast('Clip disalin — tinggal Ctrl+V'); }catch(e){ toast(String(e)); } };
+    d.appendChild(bo); d.appendChild(bc); box.appendChild(d);
+  });
+}
+async function saveMeta(name,fav,tags){
+  try{ await invoke('set_meta',{name,fav,tags}); await loadClips(); if(cur&&cur.name===name) paintModal(); }catch(e){ toast(String(e)); }
+}
+
+/* ───── editor clip ───── */
+function openClip(c){
+  cur=c; trimS=0; trimE=0;
+  $('mName').textContent=c.name;
+  const v=$('mVid'); v.src=convertFileSrc(c.path);
+  v.onloadedmetadata=()=>{ trimE=v.duration; paintModal(); };
+  $('bDel').classList.remove('arm'); $('bDel').textContent='Hapus';
+  paintModal(); $('modal').classList.add('show');
+}
+function closeModal(){ const v=$('mVid'); v.pause(); v.removeAttribute('src'); v.load(); $('modal').classList.remove('show'); cur=null; }
+function paintModal(){
+  if(!cur) return;
+  $('tS').textContent=tfmt(trimS); $('tE').textContent=tfmt(trimE);
+  $('bFav').textContent=cur.fav?'★ Favorit':'☆ Favorit';
+  const te=$('tagEdit'); te.innerHTML='';
+  cur.tags.forEach(t=>{ const s=document.createElement('span'); s.className='tag'; s.textContent='#'+t+' ✕'; s.onclick=()=>saveMeta(cur.name,cur.fav,cur.tags.filter(x=>x!==t)); te.appendChild(s); });
+  const inp=document.createElement('input'); inp.type='text'; inp.placeholder='tambah tag lalu Enter';
+  inp.onkeydown=e=>{ if(e.key==='Enter'&&inp.value.trim()){ const t=inp.value.trim().toLowerCase().replace(/^#/,'').replace(/\s+/g,'-'); if(!cur.tags.includes(t)) saveMeta(cur.name,cur.fav,[...cur.tags,t]); inp.value=''; } };
+  te.appendChild(inp);
+  const q=$('quickTags'); q.innerHTML='';
+  QUICK.filter(t=>!cur.tags.includes(t)).forEach(t=>{ const b=document.createElement('button'); b.className='qtag'; b.textContent='+ '+t; b.onclick=()=>saveMeta(cur.name,cur.fav,[...cur.tags,t]); q.appendChild(b); });
+}
+$('mClose').onclick=closeModal;
+$('modal').onclick=e=>{ if(e.target.id==='modal') closeModal(); };
+$('bSetS').onclick=()=>{ trimS=$('mVid').currentTime; if(trimE<=trimS+0.5) trimE=$('mVid').duration; paintModal(); };
+$('bSetE').onclick=()=>{ trimE=$('mVid').currentTime; paintModal(); };
+$('bTrim').onclick=async()=>{
+  if(!cur) return; $('bTrim').disabled=true;
+  try{ const n=await invoke('trim_clip',{name:cur.name,start:trimS,end:trimE}); toast('Clip baru: '+n); await loadClips(); }
+  catch(e){ toast(String(e)); }
+  $('bTrim').disabled=false;
+};
+$('bFav').onclick=()=>cur&&saveMeta(cur.name,!cur.fav,cur.tags);
+$('bCopy').onclick=async()=>{ if(!cur) return; try{ await invoke('copy_clip',{name:cur.name}); toast('Clip disalin — tinggal Ctrl+V'); }catch(e){ toast(String(e)); } };
+$('bCopy10').onclick=async()=>{
+  if(!cur) return; const b=$('bCopy10'); b.disabled=true; b.textContent='Memproses…';
+  try{ const n=await invoke('copy_small',{name:cur.name,targetMb:10}); toast('Versi kecil disalin — tinggal Ctrl+V'); await loadClips(); }
+  catch(e){ toast(String(e)); }
+  b.disabled=false; b.textContent='Salin versi ≤ 10 MB';
+};
+$('bShow').onclick=()=>cur&&invoke('reveal',{path:cur.path});
+$('bDel').onclick=async()=>{
+  if(!cur) return; const b=$('bDel');
+  if(!b.classList.contains('arm')){ b.classList.add('arm'); b.textContent='Klik lagi untuk hapus permanen'; setTimeout(()=>{b.classList.remove('arm');b.textContent='Hapus';},3000); return; }
+  try{ await invoke('delete_clip',{name:cur.name}); closeModal(); toast('Clip dihapus'); await loadClips(); }catch(e){ toast(String(e)); }
+};
+
+/* ───── kirim ke Discord ───── */
+const getRecent=()=>{ try{ return JSON.parse(localStorage.getItem('wc_threads')||'[]'); }catch(e){ return []; } };
+const putRecent=(label,thread)=>{ try{ const r=getRecent().filter(x=>x.thread!==thread); r.unshift({label,thread}); localStorage.setItem('wc_threads',JSON.stringify(r.slice(0,8))); }catch(e){} };
+const threadId=t=>{ const ids=t.match(/\d{15,21}/g)||[]; return ids.length>1?ids[1]:(ids[0]||''); };
+
+function updateSel(){
+  $('selbar').classList.toggle('show',sel.size>0);
+  $('selTxt').textContent=sel.size+' clip dipilih';
+}
+function openSend(names){
+  if(!S.discord_webhook){
+    toast('Isi URL webhook Discord dulu di Pengaturan');
+    document.querySelector('.tab[data-p=pSet]').click(); return;
+  }
+  sendNames=names;
+  const limit=S.discord_mb||10;
+  $('sList').innerHTML=names.map(n=>{
+    const c=clips.find(x=>x.name===n); const mb=c?c.size_mb:0;
+    const note=mb>limit*0.98?`Akan dikompres ke ≤ ${limit} MB`:'Dikirim langsung';
+    return `<div class="sfile"><div>${esc(n)}<small>${mb.toFixed(1)} MB · ${note}</small></div><div class="sst" data-sf="${esc(n)}"></div></div>`;
+  }).join('');
+  $('sNote').textContent=names.length>1?'Satu video per pesan. Pesan di atas dilampirkan ke video pertama.':'';
+  const rec=getRecent(), box=$('sRecent'); box.innerHTML='';
+  rec.forEach(r=>{ const b=document.createElement('button'); b.className='fchip'; b.textContent=r.label; b.onclick=()=>{ $('sThread').value=r.thread; $('sLabel').value=r.label; $('sPick').value=''; }; box.appendChild(b); });
+  if(rec.length && !$('sThread').value){ $('sThread').value=rec[0].thread; $('sLabel').value=rec[0].label; }
+  const hasRelay=!!(S.relay_url&&S.relay_key);
+  $('sPickBox').style.display=hasRelay?'block':'none';
+  // sementara: dengan relay aktif, pilihan thread hanya dari dropdown (tanpa buat thread / tempel link)
+  const SIMPLE=true;
+  const hide=hasRelay&&SIMPLE;
+  $('sNewRow').style.display=hide?'none':'';
+  $('sManualHint').style.display=hide?'none':'';
+  $('sThread').style.display=hide?'none':'';
+  $('sRecent').style.display=hide?'none':'';
+  if(hide){ $('sThread').value=''; $('sLabel').value=''; }
+  if(hasRelay) loadThreads();
+  $('sGo').disabled=false; $('sGo').textContent='Kirim';
+  $('sModal').classList.add('show');
+}
+function closeSend(){ if(sendBusy){ toast('Tunggu pengiriman selesai'); return; } $('sModal').classList.remove('show'); }
+$('sClose').onclick=closeSend;
+$('sModal').onclick=e=>{ if(e.target.id==='sModal') closeSend(); };
+$('bSendSel').onclick=()=>openSend([...sel]);
+$('bSelClear').onclick=()=>{ sel.clear(); renderClips(); updateSel(); };
+$('bSendOne').onclick=()=>{ if(cur) openSend([cur.name]); };
+$('sGo').onclick=async()=>{
+  if(sendBusy) return;
+  const thread=$('sThread').value.trim();
+  if(!thread){ toast(S.relay_url&&S.relay_key?'Pilih thread tujuan dulu':'Tempel link thread tujuan dulu'); return; }
+  sendBusy=true; $('sGo').disabled=true; $('sGo').textContent='Mengirim…';
+  document.querySelectorAll('#sList .sst').forEach(e=>{ e.textContent='Menunggu…'; e.className='sst'; });
+  putRecent($('sLabel').value.trim()||('Thread …'+threadId(thread).slice(-4)), thread);
+  try{ await invoke('send_discord',{names:sendNames,thread,message:$('sMsg').value}); }
+  catch(e){ toast(String(e)); }
+  sendBusy=false; $('sGo').disabled=false; $('sGo').textContent='Kirim lagi yang gagal';
+  loadClips();
+};
+listen('send-progress',e=>{
+  const {name,state,msg}=e.payload;
+  const el=document.querySelector(`#sList [data-sf="${CSS.escape(name)}"]`);
+  if(el){ el.textContent=state==='done'?'✓ Terkirim':state==='error'?'✕ '+msg:msg||'…'; el.className='sst '+state; }
+  if(state==='done'){ sel.delete(name); updateSel(); }
+});
+$('bDcTest').onclick=async()=>{
+  try{ await invoke('discord_test',{thread:$('dcTestThread').value}); toast('Pesan tes terkirim ke Discord'); }
+  catch(e){ toast(String(e)); }
+};
+$('discord_webhook').onchange=e=>{ S.discord_webhook=e.target.value.trim(); queueSave('discord_webhook'); };
+$('discord_mb').onchange=e=>{ S.discord_mb=Number(e.target.value); queueSave('discord_mb'); };
+$('relay_url').onchange=e=>{ S.relay_url=e.target.value.trim(); queueSave('relay_url'); };
+$('relay_key').onchange=e=>{ S.relay_key=e.target.value.trim(); queueSave('relay_key'); };
+
+let dcUnlocked=false, dcArm=null;
+function applyDcLock(){
+  // DC_HARD_LOCK=true: kolom Discord dimatikan permanen begitu sudah terisi (tanpa tombol buka kunci).
+  // Ubah jadi false untuk mengembalikan tombol "buka kunci".
+  const DC_HARD_LOCK=true;
+  const ready=!!(S.discord_webhook&&S.relay_url&&S.relay_key);
+  const locked=ready&&(DC_HARD_LOCK||!dcUnlocked);
+  ['discord_webhook','discord_mb','relay_url','relay_key'].forEach(id=>$(id).disabled=locked);
+  const b=$('bDcLock'); b.style.display=(ready&&!DC_HARD_LOCK)?'':'none';
+  b.textContent=locked?'🔒 Terkunci — buka kunci':'🔓 Kunci lagi';
+  const note=$('dcLockNote'); if(note) note.style.display=(ready&&DC_HARD_LOCK)?'':'none';
+}
+$('bDcLock').onclick=()=>{
+  const b=$('bDcLock');
+  if(dcUnlocked){ dcUnlocked=false; applyDcLock(); return; }
+  if(!dcArm){
+    b.textContent='Yakin? Klik lagi untuk mengubah';
+    dcArm=setTimeout(()=>{ dcArm=null; applyDcLock(); },3500);
+    return;
+  }
+  clearTimeout(dcArm); dcArm=null; dcUnlocked=true; applyDcLock();
+};
+let threadList=[];
+function fillPick(selectId){
+  const p=$('sPick'); p.innerHTML='<option value="">— Pilih thread war —</option>'+
+    threadList.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
+  if(selectId) p.value=selectId;
+}
+async function loadThreads(selectId){
+  const p=$('sPick'); p.innerHTML='<option>Memuat thread…</option>';
+  try{ threadList=await invoke('list_threads'); fillPick(selectId); if(!threadList.length) p.options[0].textContent='Belum ada thread aktif'; }
+  catch(e){ p.innerHTML='<option value="">Gagal memuat daftar</option>'; toast(String(e)); }
+}
+$('sThread').oninput=()=>{ $('sLabel').value=''; $('sPick').value=''; };
+$('sPick').onchange=e=>{
+  const t=threadList.find(x=>x.id===e.target.value);
+  if(t){ $('sThread').value=t.id; $('sLabel').value=t.name; }
+};
+$('sRefresh').onclick=()=>loadThreads($('sPick').value);
+$('sNew').onclick=async()=>{
+  const n=$('sNewName').value.trim(); if(!n){ toast('Isi nama thread dulu'); return; }
+  $('sNew').disabled=true;
+  try{
+    const t=await invoke('create_thread',{name:n});
+    $('sNewName').value=''; $('sThread').value=t.id; $('sLabel').value=t.name;
+    threadList.unshift(t); fillPick(t.id); toast('Thread dibuat: '+t.name);
+  }catch(e){ toast(String(e)); }
+  $('sNew').disabled=false;
+};
+
+/* ───── hotkey capture ───── */
+function combo(e){
+  const m=[]; if(e.ctrlKey||e.metaKey)m.push('CommandOrControl'); if(e.altKey)m.push('Alt'); if(e.shiftKey)m.push('Shift');
+  let k=e.code;
+  if(/^Key[A-Z]$/.test(k))k=k.slice(3); else if(/^Digit\d$/.test(k))k=k.slice(5);
+  else if(/^F\d{1,2}$/.test(k)||['Insert','Home','End','PageUp','PageDown','Delete'].includes(k)){}
+  else return null;
+  return [...m,k].join('+');
+}
+function bindKeycap(el,key){
+  el.onclick=()=>{
+    el.classList.add('listen'); el.textContent='Tekan tombol…';
+    const h=ev=>{
+      ev.preventDefault(); ev.stopPropagation();
+      if(ev.key==='Escape'){ done(); return; }
+      const c=combo(ev); if(!c) return;
+      const other = key==='hotkey_clip'?S.hotkey_record:S.hotkey_clip;
+      if(c===other){ toast('Tombol itu sudah dipakai fungsi lain'); done(); return; }
+      done(); setKey(key,c);
+    };
+    const done=()=>{ window.removeEventListener('keydown',h,true); el.classList.remove('listen'); render(); };
+    window.addEventListener('keydown',h,true);
+  };
+}
+
+/* ───── events UI ───── */
+$('bMain').onclick=async()=>{
+  showErr('');
+  try{ st.buffering?await invoke('stop_buffer'):await invoke('start_buffer'); }catch(e){ showErr(String(e)); }
+  poll();
+};
+$('bClip').onclick=async()=>{
+  if(!st.buffering){ toast('Nyalakan siaga dulu'); return; }
+  try{ await invoke('save_clip',{secs:0}); }catch(e){ toast(String(e)); }
+};
+$('bRec').onclick=async()=>{ showErr(''); try{ await invoke('toggle_record'); }catch(e){ showErr(String(e)); } poll(); };
+$('bFolder').onclick=()=>invoke('reveal',{path:S.out_dir});
+$('bDetect').onclick=()=>runDetect(false);
+$('bTestEvt').onclick=async()=>{
+  if(!S.event_on){ toast('Aktifkan dulu opsi event di atas'); return; }
+  if(!st.buffering){ toast('Nyalakan siaga dulu'); return; }
+  try{ await fetch(`http://127.0.0.1:${S.event_port}/event?type=clip`,{mode:'no-cors'}); toast('Sinyal tes terkirim'); }
+  catch(e){ toast('Server event tidak aktif (port dipakai program lain?)'); }
+};
+
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
+  document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id===t.dataset.p));
+});
+document.querySelectorAll('#qSeg button').forEach(b=>b.onclick=()=>setKey('quality',b.dataset.q));
+$('clip_secs').oninput=e=>{ S.clip_secs=+e.target.value; if(S.buffer_secs<S.clip_secs) S.buffer_secs=Math.min(300,S.clip_secs+10); render(); queueSave('clip_secs'); };
+$('after_secs').oninput=e=>{ S.after_secs=+e.target.value; render(); queueSave('after_secs'); };
+$('max_gb').oninput=e=>{ S.max_gb=+e.target.value; render(); queueSave('max_gb'); };
+$('buffer_secs').oninput=e=>{ S.buffer_secs=Math.max(+e.target.value,S.clip_secs); render(); queueSave('buffer_secs'); };
+['auto_game','sound','event_on','event_kill','event_death'].forEach(k=>{ $(k).onchange=e=>{ S[k]=e.target.checked; queueSave(k); }; });
+[['out_dir','text'],['audio_device','text'],['ffmpeg_path','text'],['monitor','num'],['fps','num'],['encoder','text'],['capture','text']].forEach(([k,t])=>{
+  $(k).onchange=e=>{ S[k]=t==='num'?Number(e.target.value):e.target.value.trim(); queueSave(k); render(); };
+});
+bindKeycap($('hkClip'),'hotkey_clip'); bindKeycap($('hkRec'),'hotkey_record');
+
+listen('toast',e=>{ toast(e.payload); poll(); });
+listen('clips-changed',loadClips);
+
+(async()=>{
+  S=await invoke('get_settings');
+  if(!S.configured) await runDetect(true); else render();
+  loadClips(); poll(); setInterval(poll,1000);
+})();
+</script>
+</body>
+</html>

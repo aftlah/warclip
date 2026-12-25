@@ -1,0 +1,13 @@
+# Node
+node_modules/
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# Secrets
+relay/config.php
+
+# Build artifacts
+dist/
+*.zip
