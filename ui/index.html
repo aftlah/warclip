@@ -248,7 +248,7 @@
 <div class="app">
   <header>
     <div class="brand">WAR<b>CLIP</b></div>
-    <div class="chip" id="chip"><i></i><span id="chipTxt">Belum siaga</span></div>
+    <div class="chip" id="chip"><i></i><span id="chipTxt">Belum aktif</span></div>
   </header>
 
   <div id="err"></div>
@@ -258,30 +258,30 @@
     <div class="col">
       <section class="card hero">
         <div class="orb" id="orb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></svg></div>
-        <h2 id="hTitle">Belum siaga</h2>
-        <p id="hDesc">Nyalakan supaya WarClip merekam di background.</p>
+        <h2 id="hTitle">Belum aktif</h2>
+        <p id="hDesc">Aktifkan supaya WarClip mulai merekam layar di background.</p>
         <div class="bar" id="barWrap" style="display:none"><div id="bar"></div></div>
         <div class="barlbl" id="barLbl"></div>
-        <button class="main-btn" id="bMain">Nyalakan Siaga</button>
+        <button class="main-btn" id="bMain">Aktifkan Rekam Otomatis</button>
       </section>
 
       <div class="actions">
         <button class="act" id="bClip">
           <kbd id="kClip">F9</kbd>
           <b>Simpan Clip</b>
-          <small id="clipHint">Simpan beberapa detik terakhir</small>
+          <small id="clipHint">Simpan momen yang baru terjadi</small>
         </button>
         <button class="act" id="bRec">
           <kbd id="kRec">F10</kbd>
-          <b id="recTitle">Rekam Penuh</b>
-          <small id="recHint">Dari mulai sampai berhenti</small>
+          <b id="recTitle">Rekam Manual</b>
+          <small id="recHint">Rekam terus sampai kamu tekan stop</small>
         </button>
       </div>
 
       <div class="steps">
-        <span><em>1</em>Nyalakan siaga</span>
+        <span><em>1</em>Aktifkan rekam otomatis</span>
         <span><em>2</em>Main / war</span>
-        <span><em>3</em>Tekan tombol clip</span>
+        <span><em>3</em>Tekan tombol simpan clip</span>
       </div>
     </div>
 
@@ -317,27 +317,27 @@
             <small id="qHint"></small>
           </div>
           <div class="field">
-            <label>Durasi tiap clip <span id="vClip"></span></label>
+            <label>Panjang tiap clip <span id="vClip"></span></label>
             <input type="range" id="clip_secs" min="10" max="120" step="2">
-            <label class="chk" style="margin-top:6px"><input type="checkbox" id="clip_all"> Tanpa batas waktu: simpan seluruh riwayat, potong sendiri nanti</label>
-            <small>Berapa detik ke belakang yang disimpan saat tombol clip ditekan.</small>
+            <label class="chk" style="margin-top:6px"><input type="checkbox" id="clip_all"> Tanpa batas: simpan semua rekaman sementara, potong sendiri nanti</label>
+            <small>Berapa detik ke belakang yang ikut tersimpan saat kamu menekan tombol simpan clip.</small>
           </div>
           <div class="field">
-            <label>Riwayat siaga <span id="vBuf"></span></label>
+            <label>Lama rekaman sementara <span id="vBuf"></span></label>
             <input type="range" id="buffer_secs" min="60" max="1800" step="60">
-            <small id="bufHint">Seberapa jauh ke belakang WarClip mengingat. Disimpan di disk, bukan di RAM.</small>
+            <small id="bufHint">Seberapa lama rekaman terakhir disimpan sementara. Makin lama, makin besar ruang disk yang dipakai (bukan RAM).</small>
           </div>
           <div class="field">
             <label>Tombol pintas</label>
             <div class="keys">
               <div><div class="keycap" id="hkClip"></div><small>Simpan clip · klik lalu tekan tombol</small></div>
-              <div><div class="keycap" id="hkRec"></div><small>Rekam penuh · klik lalu tekan tombol</small></div>
+              <div><div class="keycap" id="hkRec"></div><small>Rekam manual · klik lalu tekan tombol</small></div>
             </div>
           </div>
           <div class="field">
-            <label>Rekam sedikit setelah tombol ditekan <span id="vAfter"></span></label>
+            <label>Tambah rekaman setelah tombol ditekan <span id="vAfter"></span></label>
             <input type="range" id="after_secs" min="0" max="15" step="1">
-            <small>Berguna kalau kamu menekan tombol sesaat setelah momen terjadi, jadi bagian "setelahnya" ikut tersimpan.</small>
+            <small>Berguna kalau kamu telat menekan tombol, jadi beberapa detik sesudah momen ikut masuk clip.</small>
           </div>
           <label class="chk"><input type="checkbox" id="sound"> Bunyi bip saat clip tersimpan</label>
           <div class="field">
@@ -359,7 +359,7 @@
           <label class="chk"><input type="checkbox" id="event_death"> Clip saat saya mati</label>
           <div class="rowbtn">
             <button class="ghost" id="bTestEvt">Tes event</button>
-            <small style="color:var(--mute);align-self:center">Mengirim sinyal tes ke WarClip sendiri (siaga harus menyala).</small>
+            <small style="color:var(--mute);align-self:center">Mengirim sinyal tes ke WarClip sendiri (rekam otomatis harus aktif).</small>
           </div>
           <details style="background:var(--panel2)">
             <summary>Cara memasang resource FiveM</summary>
@@ -419,15 +419,16 @@
           <summary>Lanjutan (biasanya tidak perlu diubah)</summary>
           <div class="field"><label>FPS</label>
             <select id="fps"><option value="30">30</option><option value="60">60</option></select></div>
-          <div class="field"><label>Encoder</label>
+          <div class="field"><label>Mesin video <small style="color:var(--mute)">(otomatis)</small></label>
             <select id="encoder" disabled>
               <option value="h264_nvenc">NVIDIA NVENC</option><option value="h264_amf">AMD AMF</option>
               <option value="h264_qsv">Intel QSV</option><option value="libx264">CPU x264 (berat)</option>
             </select></div>
-          <div class="field"><label>Metode capture</label>
+          <div class="field"><label>Cara tangkap layar <small style="color:var(--mute)">(otomatis)</small></label>
             <select id="capture" disabled><option value="ddagrab">GPU (ddagrab)</option><option value="gdigrab">Standar (gdigrab)</option></select></div>
           <div class="field"><label>Monitor ke- <small style="color:var(--mute)">(otomatis)</small></label><input type="number" id="monitor" min="0" disabled></div>
-          <div class="field"><label>Perangkat audio</label><select id="audio_device"></select><small>Pilih sumber suara yang direkam. Kalau tidak ada suara di clip, coba perangkat lain.</small></div>
+          <div class="field"><label>Suara game / sistem</label><select id="audio_device"></select><small>Sumber suara dari game dan Discord. Pakai Stereo Mix atau perangkat virtual (CABLE hanya jalan kalau output Windows diarahkan ke CABLE Input).</small></div>
+          <div class="field"><label>Mikrofon</label><select id="mic_device"></select><small>Suara kamu. Dicampur dengan suara game di clip.</small></div>
           <div class="field"><label>Lokasi ffmpeg <small style="color:var(--mute)">(otomatis)</small></label><input type="text" id="ffmpeg_path" disabled></div>
         </details>
       </div>
@@ -450,7 +451,7 @@ let sendNames = [], sendBusy = false;
 let filter = {fav:false, tag:null};
 let cur = null;                 // clip yang sedang dibuka di editor
 let trimS = 0, trimE = 0;
-const RESTART = ['quality','fps','encoder','capture','monitor','audio_device','ffmpeg_path','out_dir'];
+const RESTART = ['quality','fps','encoder','capture','monitor','audio_device','mic_device','ffmpeg_path','out_dir'];
 const ENC = {h264_nvenc:'NVIDIA NVENC (GPU)', h264_amf:'AMD AMF (GPU)', h264_qsv:'Intel QSV (GPU)', libx264:'CPU x264 (lebih berat)'};
 const QHINT = {hemat:'File kecil, gambar cukup jelas.', standar:'Seimbang antara kualitas dan ukuran.', tinggi:'Paling tajam, file paling besar.'};
 const QUICK = ['kill','war','lucu','fail'];
@@ -505,10 +506,12 @@ function askName(){
 /* ───── perangkat audio ───── */
 let audioList=[];
 function fillAudio(){
-  const sel=$('audio_device'), cur=S?S.audio_device||'':'';
-  const names=[...audioList]; if(cur && !names.includes(cur)) names.unshift(cur);
-  sel.innerHTML='<option value="">Tanpa suara</option>'+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
-  sel.value=cur;
+  [['audio_device','Tanpa suara game'],['mic_device','Tanpa mikrofon']].forEach(([id,none])=>{
+    const sel=$(id), cur=S?S[id]||'':'';
+    const names=[...audioList]; if(cur && !names.includes(cur)) names.unshift(cur);
+    sel.innerHTML=`<option value="">${none}</option>`+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    sel.value=cur;
+  });
 }
 async function loadAudio(){ try{ audioList=await invoke('list_audio'); }catch(e){ audioList=[]; } if(S) fillAudio(); }
 
@@ -517,11 +520,11 @@ function render(){
   if(!S) return;
   $('kClip').textContent=nice(S.hotkey_clip); $('kRec').textContent=nice(S.hotkey_record);
   $('hkClip').textContent=nice(S.hotkey_clip); $('hkRec').textContent=nice(S.hotkey_record);
-  $('clipHint').textContent=S.clip_secs?`${S.clip_secs} detik terakhir`:`seluruh riwayat (${durTxt(S.buffer_secs)})`;
+  $('clipHint').textContent=S.clip_secs?`${S.clip_secs} detik terakhir`:`semua rekaman sementara (${durTxt(S.buffer_secs)})`;
   document.querySelectorAll('#qSeg button').forEach(b=>b.classList.toggle('on',b.dataset.q===S.quality));
   $('qHint').textContent=`${QHINT[S.quality]} (≈ ${(S.bitrate_kbps/1000).toFixed(1)} Mbps)`;
   $('clip_all').checked=!S.clip_secs; $('clip_secs').disabled=!S.clip_secs;
-  $('clip_secs').value=S.clip_secs||45; $('vClip').textContent=S.clip_secs?S.clip_secs+' detik':'seluruh riwayat';
+  $('clip_secs').value=S.clip_secs||45; $('vClip').textContent=S.clip_secs?S.clip_secs+' detik':'semua rekaman sementara';
   $('buffer_secs').value=S.buffer_secs; $('vBuf').textContent=durTxt(S.buffer_secs);
   const gb=(S.bitrate_kbps*S.buffer_secs/8/1e6).toFixed(1);
   $('bufHint').textContent=`Seberapa jauh ke belakang WarClip mengingat. Disimpan di disk (≈ ${gb} GB saat penuh), bukan di RAM.`;
@@ -542,6 +545,7 @@ function render(){
     ['Encoder', S.encoder==='libx264'?`<span class="warn">${ENC[S.encoder]}</span>`:`<span class="ok">✓ ${ENC[S.encoder]||S.encoder}</span>`],
     ['Capture', S.capture==='ddagrab'?'<span class="ok">✓ GPU (ringan)</span>':'<span class="warn">Standar</span>'],
     ['Audio', S.audio_device?`<span class="ok">✓ ${esc(S.audio_device)}</span>`:'<span class="warn">Tanpa suara</span>'],
+    ['Mikrofon', S.mic_device?`<span class="ok">✓ ${esc(S.mic_device)}</span>`:'<span class="warn">Tanpa mikrofon</span>'],
     ['Layar', `${S.screen_w}×${S.screen_h} · ${S.fps} FPS`],
   ];
   $('sysRows').innerHTML=rows.map(r=>`<div class="row"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('');
@@ -554,31 +558,31 @@ function paintStatus(){
   $('chip').className='chip'+(st.recording?' rec':st.buffering?' ready':'');
   if(st.recording){
     $('chipTxt').textContent='Merekam '+mmss(st.rec_secs);
-    $('hTitle').textContent='Merekam penuh';
-    $('hDesc').textContent='Semua yang tampil di layar direkam sampai kamu menekan stop.';
+    $('hTitle').textContent='Sedang merekam (manual)';
+    $('hDesc').textContent='Layar direkam terus sampai kamu menekan stop.';
   }else if(st.buffering){
-    $('chipTxt').textContent='Siaga';
-    $('hTitle').textContent='Siaga — merekam di background';
-    $('hDesc').textContent=S.clip_secs?`Tekan ${nice(S.hotkey_clip)} kapan saja untuk menyimpan ${S.clip_secs} detik terakhir.`:`Tekan ${nice(S.hotkey_clip)} untuk menyimpan seluruh riwayat, lalu potong sendiri di editor.`;
+    $('chipTxt').textContent='Aktif';
+    $('hTitle').textContent='Aktif — merekam di background';
+    $('hDesc').textContent=S.clip_secs?`Tekan ${nice(S.hotkey_clip)} kapan saja untuk menyimpan ${S.clip_secs} detik terakhir.`:`Tekan ${nice(S.hotkey_clip)} untuk menyimpan semua rekaman sementara, lalu potong sendiri di editor.`;
   }else{
-    $('chipTxt').textContent='Belum siaga';
-    $('hTitle').textContent='Belum siaga';
-    $('hDesc').textContent='Nyalakan supaya WarClip mulai merekam di background.';
+    $('chipTxt').textContent='Belum aktif';
+    $('hTitle').textContent='Belum aktif';
+    $('hDesc').textContent='Aktifkan supaya WarClip mulai merekam layar di background.';
   }
   const showBar=st.buffering&&!st.recording;
   $('barWrap').style.display=showBar?'block':'none';
   if(showBar){
     const have=Math.max(0,(st.segments-1)*2), pct=Math.min(100,have/S.buffer_secs*100);
     $('bar').style.width=pct+'%';
-    $('barLbl').textContent=`Riwayat terisi ${durTxt(Math.min(have,S.buffer_secs))} / ${durTxt(S.buffer_secs)}`;
+    $('barLbl').textContent=`Rekaman tersimpan sementara: ${durTxt(Math.min(have,S.buffer_secs))} / ${durTxt(S.buffer_secs)}`;
   }else $('barLbl').textContent='';
-  $('bMain').textContent=st.buffering?'Matikan Siaga':'Nyalakan Siaga';
+  $('bMain').textContent=st.buffering?'Matikan Rekam Otomatis':'Aktifkan Rekam Otomatis';
   $('bMain').className='main-btn'+(st.buffering?' off':'');
   $('bMain').disabled=st.recording;
   $('bClip').classList.toggle('dim',!st.buffering);
   $('bRec').classList.toggle('live',st.recording);
-  $('recTitle').textContent=st.recording?'Stop Rekam':'Rekam Penuh';
-  $('recHint').textContent=st.recording?'Klik untuk berhenti & simpan':'Dari mulai sampai berhenti';
+  $('recTitle').textContent=st.recording?'Stop Rekam':'Rekam Manual';
+  $('recHint').textContent=st.recording?'Klik untuk berhenti & simpan':'Rekam terus sampai kamu tekan stop';
 }
 
 async function poll(){
@@ -622,7 +626,7 @@ function renderClips(){
 
   let list=clips.filter(c=>(!filter.fav||c.fav)&&(!filter.tag||c.tags.includes(filter.tag)));
   const box=$('clips');
-  if(!list.length){ box.innerHTML='<div class="empty">'+(clips.length?'Tidak ada clip yang cocok.':'Belum ada clip.<br>Nyalakan siaga, lalu tekan tombol clip saat war.')+'</div>'; return; }
+  if(!list.length){ box.innerHTML='<div class="empty">'+(clips.length?'Tidak ada clip yang cocok.':'Belum ada clip.<br>Aktifkan rekam otomatis, lalu tekan tombol simpan clip saat war.')+'</div>'; return; }
   box.innerHTML='';
   list.slice(0,60).forEach(c=>{
     const d=document.createElement('div'); d.className='clip';
@@ -894,7 +898,7 @@ $('bMain').onclick=async()=>{
   poll();
 };
 $('bClip').onclick=async()=>{
-  if(!st.buffering){ toast('Nyalakan siaga dulu'); return; }
+  if(!st.buffering){ toast('Aktifkan rekam otomatis dulu'); return; }
   try{ await invoke('save_clip',{secs:0}); }catch(e){ toast(String(e)); }
 };
 $('bRec').onclick=async()=>{ showErr(''); try{ await invoke('toggle_record'); }catch(e){ showErr(String(e)); } poll(); };
@@ -902,7 +906,7 @@ $('bFolder').onclick=()=>invoke('reveal',{path:S.out_dir});
 $('bDetect').onclick=()=>runDetect(false);
 $('bTestEvt').onclick=async()=>{
   if(!S.event_on){ toast('Aktifkan dulu opsi event di atas'); return; }
-  if(!st.buffering){ toast('Nyalakan siaga dulu'); return; }
+  if(!st.buffering){ toast('Aktifkan rekam otomatis dulu'); return; }
   try{ await fetch(`http://127.0.0.1:${S.event_port}/event?type=clip`,{mode:'no-cors'}); toast('Sinyal tes terkirim'); }
   catch(e){ toast('Server event tidak aktif (port dipakai program lain?)'); }
 };
@@ -918,7 +922,7 @@ $('after_secs').oninput=e=>{ S.after_secs=+e.target.value; render(); queueSave('
 $('max_gb').oninput=e=>{ S.max_gb=+e.target.value; render(); queueSave('max_gb'); };
 $('buffer_secs').oninput=e=>{ S.buffer_secs=Math.max(+e.target.value,S.clip_secs); render(); queueSave('buffer_secs'); };
 ['sound','event_on','event_kill','event_death'].forEach(k=>{ $(k).onchange=e=>{ S[k]=e.target.checked; queueSave(k); }; });
-[['out_dir','text'],['audio_device','text'],['ffmpeg_path','text'],['monitor','num'],['fps','num'],['encoder','text'],['capture','text']].forEach(([k,t])=>{
+[['out_dir','text'],['audio_device','text'],['mic_device','text'],['ffmpeg_path','text'],['monitor','num'],['fps','num'],['encoder','text'],['capture','text']].forEach(([k,t])=>{
   $(k).onchange=e=>{ S[k]=t==='num'?Number(e.target.value):e.target.value.trim(); queueSave(k); render(); };
 });
 bindKeycap($('hkClip'),'hotkey_clip'); bindKeycap($('hkRec'),'hotkey_record');

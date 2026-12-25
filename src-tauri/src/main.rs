@@ -50,6 +50,8 @@ struct Settings {
     out_dir: String,
     /// nama device dshow untuk audio (kosong = tanpa audio)
     audio_device: String,
+    /// mikrofon (opsional), dicampur dengan audio_device (suara game)
+    mic_device: String,
     hotkey_clip: String,
     hotkey_record: String,
     /// siaga otomatis menyala saat FiveM jalan, mati saat ditutup
@@ -95,6 +97,7 @@ impl Default for Settings {
             clip_secs: 45,
             out_dir: format!("{}\\Videos\\WarClip", home),
             audio_device: String::new(),
+            mic_device: String::new(),
             hotkey_clip: "F9".into(),
             hotkey_record: "F10".into(),
             auto_game: false,
@@ -222,6 +225,21 @@ async fn list_audio(sh: State<'_, Shared>) -> Result<Vec<String>, String> {
     Ok(list_audio_names(&p))
 }
 
+/// Pilih mikrofon: nama yang memuat mic/mikrofon/headset, bukan perangkat virtual.
+fn detect_mic(p: &str) -> String {
+    let names = list_audio_names(p);
+    let bad = ["cable", "stereo mix", "campuran", "virtual", "loopback"];
+    for want in ["microphone", "mikrofon", "mic", "headset"] {
+        if let Some(n) = names.iter().find(|n| {
+            let l = n.to_lowercase();
+            l.contains(want) && !bad.iter().any(|b| l.contains(b))
+        }) {
+            return n.clone();
+        }
+    }
+    String::new()
+}
+
 fn detect_audio(p: &str) -> String {
     let names = list_audio_names(p);
     for want in ["virtual-audio-capturer", "stereo mix", "campuran stereo", "cable output"] {
@@ -299,10 +317,31 @@ fn build_args(s: &Settings, seg_dir: &PathBuf) -> Vec<String> {
         a.push(s.fps.to_string());
         a.extend(["-draw_mouse", "0", "-i", "desktop"].map(String::from));
     }
-    // input audio (opsional, dshow)
+    // input audio (opsional, dshow): suara game/sistem dan/atau mikrofon
+    let mut auds: Vec<&str> = Vec::new();
     if !s.audio_device.is_empty() {
+        auds.push(s.audio_device.as_str());
+    }
+    if !s.mic_device.is_empty() && s.mic_device != s.audio_device {
+        auds.push(s.mic_device.as_str());
+    }
+    for d in &auds {
         a.extend(["-f", "dshow", "-audio_buffer_size", "50", "-i"].map(String::from));
-        a.push(format!("audio={}", s.audio_device));
+        a.push(format!("audio={}", d));
+    }
+    if auds.len() == 2 {
+        // gabungkan dua sumber jadi satu jalur audio
+        a.extend(
+            [
+                "-filter_complex",
+                "[1:a]aresample=async=1000[a1];[2:a]aresample=async=1000[a2];[a1][a2]amix=inputs=2:duration=longest:dropout_transition=0,volume=1.7[aout]",
+                "-map",
+                "0:v",
+                "-map",
+                "[aout]",
+            ]
+            .map(String::from),
+        );
     }
     // ddagrab menghasilkan frame D3D11; hanya NVENC yang bisa langsung makan
     if dd && !nv {
@@ -337,7 +376,7 @@ fn build_args(s: &Settings, seg_dir: &PathBuf) -> Vec<String> {
             format!("expr:gte(t,n_forced*{})", SEG_SECS),
         ],
     );
-    if !s.audio_device.is_empty() {
+    if !auds.is_empty() {
         a.extend(["-c:a", "aac", "-b:a", "128k"].map(String::from));
     }
     a.extend(
@@ -1613,6 +1652,9 @@ async fn auto_detect(app: AppHandle, sh: State<'_, Shared>) -> Result<Report, St
         s.encoder = detect_encoder(p);
         s.capture = detect_capture(p, s.monitor);
         s.audio_device = detect_audio(p);
+        if s.mic_device.is_empty() {
+            s.mic_device = detect_mic(p);
+        }
         s.configured = true;
     }
     finalize(&mut s);
@@ -1680,13 +1722,13 @@ fn spawn_game_watcher(app: AppHandle) {
                 let off = sh.lock().unwrap().child.is_none();
                 if off && start_engine(&sh).is_ok() {
                     auto = true;
-                    let _ = app.emit("toast", "FiveM terdeteksi, siaga dinyalakan");
+                    let _ = app.emit("toast", "FiveM terdeteksi, rekam otomatis aktif");
                 }
             } else if !now && was && auto {
                 let idle = sh.lock().unwrap().rec_start.is_none();
                 if idle {
                     stop_engine(&sh);
-                    let _ = app.emit("toast", "FiveM ditutup, siaga dimatikan");
+                    let _ = app.emit("toast", "FiveM ditutup, rekam otomatis dimatikan");
                 }
                 auto = false;
             }
@@ -1740,7 +1782,7 @@ fn main() {
             // tray: app tetap jalan di background walau jendela ditutup
             let m_open = MenuItem::with_id(app, "open", "Buka WarClip", true, None::<&str>)?;
             let m_clip = MenuItem::with_id(app, "clip", "Simpan clip", true, None::<&str>)?;
-            let m_rec = MenuItem::with_id(app, "rec", "Rekam penuh (mulai/stop)", true, None::<&str>)?;
+            let m_rec = MenuItem::with_id(app, "rec", "Rekam manual (mulai/stop)", true, None::<&str>)?;
             let m_quit = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&m_open, &m_clip, &m_rec, &m_quit])?;
             let mut tb = TrayIconBuilder::new()
