@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif}
+  .t{position:absolute;left:8px;right:8px;top:8px;display:flex;align-items:center;gap:12px;padding:13px 16px;
+     background:#121214;border:1px solid #2a2a2e;border-radius:12px;color:#f2f2f3;font-size:14px;font-weight:600;
+     transform:translateX(24px);opacity:0;transition:transform .22s ease,opacity .22s ease}
+  .t.show{transform:none;opacity:1}
+  .d{width:10px;height:10px;border-radius:50%;background:#fe7f15;flex:none}
+  .ok .d{background:#3ecf8e} .rec .d{background:#ef4444} .mark .d{background:#fe7f15}
+  .s{font-size:11px;font-weight:500;color:#8b8b92;display:block;margin-top:1px}
+</style></head>
+<body><div class="t" id="t"><i class="d"></i><div><span id="x"></span><span class="s" id="s">WarClip</span></div></div>
+<script>
+const t=document.getElementById('t'); let h=null;
+window.__TAURI__.event.listen('pop',e=>{
+  const p=e.payload||{};
+  t.className='t '+(p.kind||'ok');
+  document.getElementById('x').textContent=p.text||'';
+  void t.offsetWidth; t.classList.add('show');
+  clearTimeout(h); h=setTimeout(()=>t.classList.remove('show'),2300);
+});
+</script></body></html>

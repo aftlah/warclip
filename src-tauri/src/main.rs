@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -22,6 +23,54 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
+
+static POPUP_ON: AtomicBool = AtomicBool::new(true);
+static POPUP_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Notifikasi kecil di pojok kanan atas layar utama. Jendelanya tidak mengambil fokus dan tembus klik,
+/// jadi game tidak terganggu. kind: ok | rec | mark.
+fn pop(app: &AppHandle, kind: &str, text: &str) {
+    if !POPUP_ON.load(Ordering::Relaxed) {
+        return;
+    }
+    let Some(w) = app.get_webview_window("toast") else { return };
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let sf = m.scale_factor();
+        let x = m.position().x as f64 + m.size().width as f64 - 344.0 * sf;
+        let y = m.position().y as f64 + 48.0 * sf;
+        let _ = w.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
+    }
+    let _ = w.show();
+    let _ = app.emit_to("toast", "pop", serde_json::json!({ "kind": kind, "text": text }));
+    let gen = POPUP_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    let app2 = app.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(2800));
+        if POPUP_GEN.load(Ordering::Relaxed) == gen {
+            if let Some(w) = app2.get_webview_window("toast") {
+                let _ = w.hide();
+            }
+        }
+    });
+}
+
+fn create_popup_window(app: &tauri::App) {
+    let w = tauri::WebviewWindowBuilder::new(app, "toast", tauri::WebviewUrl::App("toast.html".into()))
+        .inner_size(332.0, 76.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focusable(false)
+        .focused(false)
+        .visible(false)
+        .build();
+    if let Ok(w) = w {
+        let _ = w.set_ignore_cursor_events(true);
+    }
+}
 
 /// Panjang tiap segmen buffer (detik). Granularitas clip = nilai ini.
 const SEG_SECS: u64 = 2;
@@ -52,8 +101,18 @@ struct Settings {
     audio_device: String,
     /// mikrofon (opsional), dicampur dengan audio_device (suara game)
     mic_device: String,
+    /// audio native (WASAPI): suara game/sistem. "default" = output bawaan Windows, "" = mati, atau nama perangkat output
+    game_audio: String,
+    /// audio native: mikrofon. "default" = mikrofon bawaan, "" = mati, atau nama perangkat input
+    mic_name: String,
+    /// true = pakai jalur lama DirectShow (audio_device / mic_device)
+    audio_legacy: bool,
     hotkey_clip: String,
     hotkey_record: String,
+    /// notifikasi kecil di pojok layar (di atas game) saat clip tersimpan, record, tanda momen
+    popup: bool,
+    /// tombol penanda momen (saat rekam panjang); kosong = nonaktif
+    hotkey_mark: String,
     /// siaga otomatis menyala saat FiveM jalan, mati saat ditutup
     auto_game: bool,
     /// bunyi bip saat clip tersimpan / record mulai-stop
@@ -98,8 +157,13 @@ impl Default for Settings {
             out_dir: format!("{}\\Videos\\WarClip", home),
             audio_device: String::new(),
             mic_device: String::new(),
+            game_audio: "default".into(),
+            mic_name: "default".into(),
+            audio_legacy: false,
             hotkey_clip: "F9".into(),
             hotkey_record: "F10".into(),
+            hotkey_mark: "F8".into(),
+            popup: true,
             auto_game: false,
             sound: true,
             after_secs: 3,
@@ -219,6 +283,14 @@ fn list_audio_names(p: &str) -> Vec<String> {
 }
 
 /// Daftar perangkat audio (dshow) untuk pilihan di Pengaturan.
+/// Daftar perangkat audio native (WASAPI): output (untuk suara game) dan input (mikrofon).
+#[tauri::command]
+async fn list_audio_native() -> Result<audio::DeviceLists, String> {
+    tauri::async_runtime::spawn_blocking(audio::list_devices)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn list_audio(sh: State<'_, Shared>) -> Result<Vec<String>, String> {
     let p = sh.lock().unwrap().settings.ffmpeg_path.clone();
@@ -262,6 +334,12 @@ struct Engine {
     rec_began: Option<Instant>,
     stop_flag: Arc<AtomicBool>,
     config_path: PathBuf,
+    /// penanda momen: index segmen yang sedang ditulis saat tombol ditekan
+    marks: Vec<u64>,
+    /// penangkap audio native (WASAPI loopback + mikrofon) selama buffer jalan
+    audio: Option<audio::Capture>,
+    /// catatan/peringatan audio untuk ditampilkan di UI
+    audio_note: String,
 }
 
 type Shared = Arc<Mutex<Engine>>;
@@ -297,7 +375,7 @@ fn last_lines(s: &str, n: usize) -> String {
     lines[lines.len().saturating_sub(n)..].join("\n")
 }
 
-fn build_args(s: &Settings, seg_dir: &PathBuf) -> Vec<String> {
+fn build_args(s: &Settings, seg_dir: &PathBuf, audio_port: Option<u16>) -> Vec<String> {
     let mut a: Vec<String> = ["-hide_banner", "-loglevel", "warning", "-y"]
         .iter()
         .map(|x| x.to_string())
@@ -319,11 +397,20 @@ fn build_args(s: &Settings, seg_dir: &PathBuf) -> Vec<String> {
     }
     // input audio (opsional, dshow): suara game/sistem dan/atau mikrofon
     let mut auds: Vec<&str> = Vec::new();
-    if !s.audio_device.is_empty() {
-        auds.push(s.audio_device.as_str());
+    if s.audio_legacy {
+        if !s.audio_device.is_empty() {
+            auds.push(s.audio_device.as_str());
+        }
+        if !s.mic_device.is_empty() && s.mic_device != s.audio_device {
+            auds.push(s.mic_device.as_str());
+        }
     }
-    if !s.mic_device.is_empty() && s.mic_device != s.audio_device {
-        auds.push(s.mic_device.as_str());
+    // audio native: satu aliran PCM 48 kHz stereo yang sudah dicampur, dikirim lewat TCP lokal
+    let native = !s.audio_legacy && audio_port.is_some();
+    if let (true, Some(port)) = (native, audio_port) {
+        a.extend(["-thread_queue_size", "512", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i"].map(String::from));
+        a.push(format!("tcp://127.0.0.1:{}", port));
+        a.extend(["-af", "aresample=async=1000"].map(String::from));
     }
     for d in &auds {
         a.extend(["-f", "dshow", "-audio_buffer_size", "50", "-i"].map(String::from));
@@ -376,7 +463,7 @@ fn build_args(s: &Settings, seg_dir: &PathBuf) -> Vec<String> {
             format!("expr:gte(t,n_forced*{})", SEG_SECS),
         ],
     );
-    if !auds.is_empty() {
+    if !auds.is_empty() || native {
         a.extend(["-c:a", "aac", "-b:a", "128k"].map(String::from));
     }
     a.extend(
@@ -412,7 +499,20 @@ fn start_engine(sh: &Shared) -> Result<(), String> {
     fs::create_dir_all(&dir).map_err(|x| format!("Gagal buat folder buffer: {}", x))?;
     let log = fs::File::create(dir.join("ffmpeg.log")).map_err(|x| x.to_string())?;
 
-    let args = build_args(&e.settings, &dir);
+    // audio native dijalankan sebelum ffmpeg: ffmpeg yang menyambung ke port lokal ini
+    let mut cap: Option<audio::Capture> = None;
+    let mut note = String::new();
+    if !e.settings.audio_legacy {
+        match audio::start(&e.settings.game_audio, &e.settings.mic_name, dir.join("audio.log")) {
+            Ok(Some((c, warns))) => {
+                note = warns.join(" · ");
+                cap = Some(c);
+            }
+            Ok(None) => {}
+            Err(err) => note = format!("Audio mati: {}", err),
+        }
+    }
+    let args = build_args(&e.settings, &dir, cap.as_ref().map(|c| c.port));
     let mut cmd = ff(&e.settings.ffmpeg_path);
     // tanpa jendela + prioritas di bawah normal: game selalu didahulukan
     #[cfg(windows)]
@@ -423,18 +523,32 @@ fn start_engine(sh: &Shared) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::from(log))
         .spawn()
-        .map_err(|x| format!("ffmpeg gagal jalan ('{}'): {}", e.settings.ffmpeg_path, x))?;
+        .map_err(|x| {
+            if let Some(c) = &cap {
+                c.stop();
+            }
+            format!("ffmpeg gagal jalan ('{}'): {}", e.settings.ffmpeg_path, x)
+        })?;
 
     thread::sleep(Duration::from_millis(900));
     if let Ok(Some(_)) = child.try_wait() {
+        if let Some(c) = &cap {
+            c.stop();
+        }
         let tail = fs::read_to_string(dir.join("ffmpeg.log")).unwrap_or_default();
         return Err(format!("ffmpeg langsung berhenti:\n{}", last_lines(&tail, 6)));
     }
 
     let flag = Arc::new(AtomicBool::new(false));
     e.stop_flag = flag.clone();
+    e.marks.clear();
     e.seg_dir = dir;
     e.child = Some(child);
+    if let Some(old) = e.audio.take() {
+        old.stop();
+    }
+    e.audio = cap;
+    e.audio_note = note;
     drop(e);
 
     // pruner: buang segmen lama kalau tidak sedang record
@@ -459,11 +573,12 @@ fn start_engine(sh: &Shared) -> Result<(), String> {
 }
 
 fn stop_engine(sh: &Shared) {
-    let (child, flag, dir) = {
+    let (child, flag, dir, au) = {
         let mut e = sh.lock().unwrap();
         e.rec_start = None;
         e.rec_began = None;
-        (e.child.take(), e.stop_flag.clone(), e.seg_dir.clone())
+        e.audio_note.clear();
+        (e.child.take(), e.stop_flag.clone(), e.seg_dir.clone(), e.audio.take())
     };
     flag.store(true, Ordering::Relaxed);
     if let Some(mut c) = child {
@@ -479,6 +594,10 @@ fn stop_engine(sh: &Shared) {
         }
         let _ = c.kill();
         let _ = c.wait();
+    }
+    // audio dihentikan setelah ffmpeg selesai menutup file
+    if let Some(a) = au {
+        a.stop();
     }
     if !dir.as_os_str().is_empty() {
         let _ = fs::remove_dir_all(dir);
@@ -521,8 +640,17 @@ fn concat_blocking(
         .unwrap_or(false);
     let _ = fs::remove_file(&list);
     if ok {
+        if let Some(sh) = app.try_state::<Shared>() {
+            let offs = marks_to_offsets(&sh.lock().unwrap().marks, idx);
+            if !offs.is_empty() {
+                let mut m = meta_load(out_dir);
+                m.entry(name.clone()).or_default().marks = offs;
+                meta_save(out_dir, &m);
+            }
+        }
         beep(app, 1200, 120);
         let _ = app.emit("toast", format!("Tersimpan: {}", name));
+        pop(app, "ok", "Clip tersimpan");
         let max_gb = app
             .try_state::<Shared>()
             .map(|s| s.lock().unwrap().settings.max_gb)
@@ -633,6 +761,7 @@ fn toggle_record_impl(app: &AppHandle, sh: &Shared) -> Result<bool, String> {
         let _ = fs::write(&marker, start_val.to_string());
         beep(app, 800, 150);
         let _ = app.emit("toast", "Record dimulai");
+        pop(app, "rec", "Merekam dimulai");
         return Ok(true);
     }
 
@@ -660,7 +789,41 @@ fn toggle_record_impl(app: &AppHandle, sh: &Shared) -> Result<bool, String> {
     });
     beep(app, 600, 150);
     let _ = app.emit("toast", "Record dihentikan, menyimpan...");
+    pop(app, "rec", "Rekaman dihentikan, menyimpan…");
     Ok(false)
+}
+
+/// Ubah index segmen penanda jadi detik dari awal clip (clip = segmen berurutan `idx`).
+fn marks_to_offsets(marks: &[u64], idx: &[u64]) -> Vec<f64> {
+    let (Some(first), Some(last)) = (idx.first(), idx.last()) else {
+        return Vec::new();
+    };
+    let mut v: Vec<f64> = marks
+        .iter()
+        .filter(|m| *m >= first && *m <= last)
+        .map(|m| (*m - *first) as f64 * SEG_SECS as f64 + SEG_SECS as f64 / 2.0)
+        .collect();
+    v.dedup();
+    v
+}
+
+fn add_mark_impl(app: &AppHandle, sh: &Shared) -> Result<(), String> {
+    let mut e = sh.lock().unwrap();
+    if e.child.is_none() {
+        return Err("Aktifkan rekam otomatis dulu, baru bisa menandai momen".into());
+    }
+    let cur = segments(&e.seg_dir).last().copied().ok_or("Buffer masih kosong")?;
+    if e.marks.last() != Some(&cur) {
+        e.marks.push(cur);
+        if e.marks.len() > 500 {
+            e.marks.remove(0);
+        }
+    }
+    drop(e);
+    beep(app, 1500, 50);
+    let _ = app.emit("toast", "Momen ditandai");
+    pop(app, "mark", "Momen ditandai");
+    Ok(())
 }
 
 // ───────────────────────── Hotkeys ─────────────────────────
@@ -690,6 +853,19 @@ fn register_hotkeys(app: &AppHandle, st: &Settings) -> Result<(), String> {
         }
     })
     .map_err(|e| format!("Hotkey record '{}': {}", st.hotkey_record, e))?;
+
+    if !st.hotkey_mark.is_empty() {
+        let a = app.clone();
+        gs.on_shortcut(st.hotkey_mark.as_str(), move |_app, _sc, ev| {
+            if ev.state() == ShortcutState::Pressed {
+                let sh = a.state::<Shared>().inner().clone();
+                if let Err(e) = add_mark_impl(&a, &sh) {
+                    let _ = a.emit("toast", e);
+                }
+            }
+        })
+        .map_err(|e| format!("Hotkey penanda '{}': {}", st.hotkey_mark, e))?;
+    }
     Ok(())
 }
 
@@ -702,6 +878,10 @@ struct Status {
     rec_secs: u64,
     segments: usize,
     error: Option<String>,
+    /// level terakhir (0..1) sejak status sebelumnya; None = sumber mati
+    audio_game: Option<f32>,
+    audio_mic: Option<f32>,
+    audio_note: String,
 }
 
 #[derive(Serialize)]
@@ -712,6 +892,7 @@ struct Clip {
     modified: u64,
     fav: bool,
     tags: Vec<String>,
+    marks: Vec<f64>,
 }
 
 #[tauri::command]
@@ -728,6 +909,7 @@ fn save_settings(app: AppHandle, sh: State<'_, Shared>, mut settings: Settings) 
         fs::write(&e.config_path, json).map_err(|x| x.to_string())?;
         e.settings = settings.clone();
     }
+    POPUP_ON.store(settings.popup, Ordering::Relaxed);
     register_hotkeys(&app, &settings)
 }
 
@@ -773,8 +955,15 @@ fn status(sh: State<'_, Shared>) -> Status {
         e.child = None;
         e.rec_began = None;
         e.rec_start = None;
+        if let Some(a) = e.audio.take() {
+            a.stop();
+        }
     }
+    let lv = e.audio.as_ref().map(|a| a.levels()).unwrap_or_default();
     Status {
+        audio_game: lv.game,
+        audio_mic: lv.mic,
+        audio_note: e.audio_note.clone(),
         buffering: e.child.is_some(),
         recording: e.rec_began.is_some(),
         rec_secs: e.rec_began.map(|t| t.elapsed().as_secs()).unwrap_or(0),
@@ -798,6 +987,7 @@ fn list_clips(sh: State<'_, Shared>) -> Vec<Clip> {
                     Some(Clip {
                         fav: mt.fav,
                         tags: mt.tags,
+                        marks: mt.marks,
                         name,
                         path: e.path().to_string_lossy().to_string(),
                         size_mb: m.len() as f64 / 1_048_576.0,
@@ -822,6 +1012,9 @@ fn reveal(path: String) {
 struct Meta {
     fav: bool,
     tags: Vec<String>,
+    /// penanda momen (detik dari awal clip)
+    #[serde(default)]
+    marks: Vec<f64>,
 }
 
 type MetaMap = std::collections::HashMap<String, Meta>;
@@ -923,7 +1116,8 @@ fn set_meta(sh: State<'_, Shared>, name: String, fav: bool, tags: Vec<String>) -
     }
     let out = sh.lock().unwrap().settings.out_dir.clone();
     let mut m = meta_load(&out);
-    m.insert(name, Meta { fav, tags });
+    let marks = m.get(&name).map(|x| x.marks.clone()).unwrap_or_default();
+    m.insert(name, Meta { fav, tags, marks });
     meta_save(&out, &m);
     Ok(())
 }
@@ -971,6 +1165,105 @@ fn delete_clips(app: AppHandle, sh: State<'_, Shared>, names: Vec<String>) -> Re
 }
 
 /// Potong clip tanpa re-encode (instan). Awal bisa mundur sampai ±2 detik ke keyframe terdekat.
+/// Nama baru dari pengguna -> nama file .mp4 yang aman.
+fn clean_clip_name(n: &str) -> Result<String, String> {
+    let t = n.trim().trim_end_matches(".mp4").trim_end_matches(".MP4").trim();
+    if t.is_empty() {
+        return Err("Nama tidak boleh kosong".into());
+    }
+    if t.chars().count() > 100 {
+        return Err("Nama terlalu panjang (maks 100 karakter)".into());
+    }
+    if t.chars().any(|c| c.is_control() || "<>:\"/\\|?*".contains(c)) || t.ends_with('.') {
+        return Err("Nama mengandung karakter yang tidak boleh dipakai di nama file".into());
+    }
+    Ok(format!("{}.mp4", t))
+}
+
+#[tauri::command]
+fn rename_clip(app: AppHandle, sh: State<'_, Shared>, name: String, new_name: String) -> Result<String, String> {
+    if !safe_name(&name) {
+        return Err("Nama file tidak valid".into());
+    }
+    let new = clean_clip_name(&new_name)?;
+    if new == name {
+        return Ok(new);
+    }
+    let out = sh.lock().unwrap().settings.out_dir.clone();
+    let (from, to) = (PathBuf::from(&out).join(&name), PathBuf::from(&out).join(&new));
+    if to.exists() {
+        return Err("Sudah ada clip dengan nama itu".into());
+    }
+    fs::rename(&from, &to).map_err(|e| format!("Gagal ganti nama: {}", e))?;
+    let mut m = meta_load(&out);
+    if let Some(x) = m.remove(&name) {
+        m.insert(new.clone(), x);
+        meta_save(&out, &m);
+    }
+    let _ = app.emit("clips-changed", ());
+    Ok(new)
+}
+
+/// Filter ffmpeg untuk 1080x1920. "fit": seluruh video di tengah, latar blur. "crop": zoom ke tengah.
+fn vertical_filter(mode: &str) -> Result<&'static str, String> {
+    match mode {
+        "fit" => Ok("[0:v]split=2[a][b];[b]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=30:3[bg];[a]scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]"),
+        "crop" => Ok("[0:v]scale=-2:1920,crop=1080:1920,format=yuv420p[v]"),
+        _ => Err("Mode ekspor tidak dikenal".into()),
+    }
+}
+
+/// Ekspor clip ke 9:16 (TikTok / Shorts / Reels). Hasil jadi clip baru.
+#[tauri::command]
+async fn export_vertical(app: AppHandle, sh: State<'_, Shared>, name: String, mode: String) -> Result<String, String> {
+    if !safe_name(&name) {
+        return Err("Nama file tidak valid".into());
+    }
+    let filter = vertical_filter(&mode)?;
+    let (ffmpeg, enc, out) = {
+        let e = sh.lock().unwrap();
+        (e.settings.ffmpeg_path.clone(), e.settings.encoder.clone(), e.settings.out_dir.clone())
+    };
+    let src = PathBuf::from(&out).join(&name);
+    if !src.exists() {
+        return Err("Clip tidak ditemukan".into());
+    }
+    let stem = name.trim_end_matches(".mp4");
+    let mut new = format!("{}_9x16.mp4", stem);
+    if PathBuf::from(&out).join(&new).exists() {
+        new = format!("{}_9x16_{}.mp4", stem, chrono::Local::now().format("%H%M%S"));
+    }
+    let dst = PathBuf::from(&out).join(&new);
+    let mut c = ff(&ffmpeg);
+    c.args(["-hide_banner", "-loglevel", "error", "-y", "-i"]).arg(&src);
+    c.args(["-filter_complex", filter, "-map", "[v]", "-map", "0:a?"]);
+    if enc == "h264_nvenc" {
+        c.args(["-c:v", "h264_nvenc", "-preset", "p4", "-b:v", "10M"]);
+    } else {
+        c.args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]);
+    }
+    c.args(["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"]).arg(&dst);
+    let ok = c.stdin(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+    if !ok || !dst.exists() {
+        let _ = fs::remove_file(&dst);
+        return Err("Gagal ekspor 9:16 (cek ffmpeg)".into());
+    }
+    let mut m = meta_load(&out);
+    let mut tags = m.get(&name).map(|x| x.tags.clone()).unwrap_or_default();
+    if !tags.iter().any(|t| t == "vertikal") {
+        tags.push("vertikal".into());
+    }
+    m.insert(new.clone(), Meta { fav: false, tags, marks: Vec::new() });
+    meta_save(&out, &m);
+    let _ = app.emit("clips-changed", ());
+    Ok(new)
+}
+
+#[tauri::command]
+fn mark_moment(app: AppHandle, sh: State<'_, Shared>) -> Result<(), String> {
+    add_mark_impl(&app, sh.inner())
+}
+
 #[tauri::command]
 async fn trim_clip(
     app: AppHandle,
@@ -1011,7 +1304,7 @@ async fn trim_clip(
     }
     let mut m = meta_load(&out);
     if let Some(x) = m.get(&name).cloned() {
-        m.insert(new.clone(), Meta { fav: false, tags: x.tags });
+        m.insert(new.clone(), Meta { fav: false, tags: x.tags, marks: Vec::new() });
         meta_save(&out, &m);
     }
     let _ = app.emit("clips-changed", ());
@@ -1116,7 +1409,7 @@ async fn cut_segments(
     let mut m = meta_load(&out);
     let tags = m.get(&name).map(|x| x.tags.clone()).unwrap_or_default();
     for n in &made {
-        m.insert(n.clone(), Meta { fav: false, tags: tags.clone() });
+        m.insert(n.clone(), Meta { fav: false, tags: tags.clone(), marks: Vec::new() });
     }
     meta_save(&out, &m);
     let _ = app.emit("clips-changed", ());
@@ -1862,6 +2155,8 @@ fn main() {
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_default();
 
+            POPUP_ON.store(settings.popup, Ordering::Relaxed);
+            create_popup_window(app);
             app.manage(Arc::new(Mutex::new(Engine {
                 child: None,
                 seg_dir: PathBuf::new(),
@@ -1870,6 +2165,9 @@ fn main() {
                 rec_began: None,
                 stop_flag: Arc::new(AtomicBool::new(true)),
                 config_path: cfg,
+                marks: Vec::new(),
+                audio: None,
+                audio_note: String::new(),
             })));
 
             // Pulihkan rekaman manual yang belum sempat disimpan (mis. WarClip tertutup paksa / crash
@@ -1975,6 +2273,7 @@ fn main() {
             delete_clip,
             delete_clips,
             list_audio,
+            list_audio_native,
             trim_clip,
             cut_segments,
             copy_clip,
@@ -1984,7 +2283,10 @@ fn main() {
             list_threads,
             create_thread,
             check_update,
-            open_url
+            open_url,
+            rename_clip,
+            export_vertical,
+            mark_moment
         ])
         .build(tauri::generate_context!())
         .expect("gagal build WarClip")
@@ -2038,6 +2340,35 @@ mod tests {
         assert!(clean_name("My Discord").is_err());
         assert!(clean_name("clyde").is_err());
         assert!(clean_name(&"a".repeat(81)).is_err());
+    }
+
+    #[test]
+    fn mark_offsets() {
+        // clip = segmen 10..14 (2 dtk tiap segmen); penanda di segmen 12 -> 4 dtk + 1 dtk
+        assert_eq!(marks_to_offsets(&[9, 12, 20], &[10, 11, 12, 13, 14]), vec![5.0]);
+        assert_eq!(marks_to_offsets(&[10], &[10, 11]), vec![1.0]);
+        assert!(marks_to_offsets(&[1, 2], &[10, 11]).is_empty());
+        assert!(marks_to_offsets(&[1], &[]).is_empty());
+    }
+
+    #[test]
+    fn clip_rename_rules() {
+        assert_eq!(clean_clip_name("  war vs OMC - 4 kill ").unwrap(), "war vs OMC - 4 kill.mp4");
+        assert_eq!(clean_clip_name("a.mp4").unwrap(), "a.mp4");
+        assert!(clean_clip_name("").is_err());
+        assert!(clean_clip_name("..").is_err());
+        assert!(clean_clip_name("a/b").is_err());
+        assert!(clean_clip_name("a\\b").is_err());
+        assert!(clean_clip_name("a:b").is_err());
+        assert!(clean_clip_name(&"x".repeat(101)).is_err());
+        assert!(safe_name(&clean_clip_name("war 1").unwrap()));
+    }
+
+    #[test]
+    fn vertical_modes() {
+        assert!(vertical_filter("fit").is_ok());
+        assert!(vertical_filter("crop").is_ok());
+        assert!(vertical_filter("x").is_err());
     }
 
     #[test]

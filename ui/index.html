@@ -24,7 +24,8 @@
   /* sidebar */
   .sidebar{width:196px;flex:none;display:flex;flex-direction:column;background:var(--bg);border-right:1px solid var(--line);padding:18px 12px}
   .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px;padding:4px 10px 20px}
-  .brand-mark{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;background:var(--accent);color:#fff;font-weight:800;font-size:13px}
+  .brand-mark{width:30px;height:24px;display:grid;place-items:center;color:var(--accent)}
+  .brand-mark svg{width:26px;height:auto;display:block}
   .snav{display:flex;flex-direction:column;gap:2px}
   .stab{display:flex;align-items:center;gap:11px;padding:9px 11px;border-radius:9px;color:var(--mute);font-weight:600;font-size:13.5px;text-align:left;transition:.12s}
   .stab svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -54,6 +55,10 @@
   .bar{width:100%;max-width:360px;height:6px;border-radius:99px;background:var(--panel-2);overflow:hidden;margin-top:2px}
   .bar div{height:100%;width:0;background:var(--accent);transition:width .6s}
   .barlbl{font-size:12px;color:var(--mute)}
+  .audline{font-size:12px;color:var(--mute);display:flex;gap:14px;flex-wrap:wrap;justify-content:center;min-height:16px}
+  .audline i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mute);margin-right:6px;vertical-align:1px}
+  .audline .on i{background:var(--ok)} .audline .off i{background:var(--warn)}
+  .audnote{font-size:12px;color:var(--warn);text-align:center;max-width:420px}
 
   .main-btn{margin-top:6px;padding:12px 32px;border-radius:99px;font-weight:700;color:#fff;
     background:linear-gradient(180deg,var(--accent-hi),var(--accent));transition:.12s}
@@ -63,7 +68,7 @@
   .main-btn.off:hover{background:#232327}
   .main-btn:disabled{filter:grayscale(.4)}
 
-  .actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .actions{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
   .act{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:15px;
     text-align:left;display:flex;flex-direction:column;gap:6px;transition:.12s}
   .act:hover{border-color:#34343a;background:var(--panel-2)}
@@ -154,7 +159,7 @@
   textarea{resize:vertical;min-height:60px}
 
   .chk{display:flex;align-items:center;gap:10px;cursor:pointer}
-  .chk input{width:17px;height:17px;accent-color:var(--accent)}
+  .chk input{width:17px;height:17px}
 
   #qSeg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
   #qSeg button{padding:9px;text-align:center;border-radius:8px;background:var(--panel-2);border:1px solid var(--line);
@@ -162,7 +167,7 @@
   #qSeg button:hover{color:var(--text)}
   #qSeg button.on{border-color:var(--accent);color:#fff;background:var(--accent)}
 
-  .keys{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .keys{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
   .keycap{cursor:pointer;text-align:center;font:700 14px ui-monospace,Consolas,monospace;padding:11px;border-radius:8px;
     background:var(--panel-2);border:1px dashed #3a3a40}
   .keycap.listen{border-color:var(--accent);border-style:solid;color:var(--accent-hi);animation:blink 1s infinite}
@@ -187,8 +192,24 @@
   input[type=range]:hover::-webkit-slider-thumb{background:var(--accent-hi)}
   input[type=range]:disabled{opacity:.4}
 
+  /* judul halaman */
+  .ptitle{display:flex;flex-direction:column;gap:2px;margin:2px 2px 4px}
+  .ptitle h2{font-size:20px;font-weight:700}
+  .ptitle small{color:var(--mute);font-size:12.5px}
+  #pClips.card,#pStats.card{background:transparent;border:0;padding:0}
+  #pClips #clips{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px 8px}
+  #pStats #statsBox{display:flex;flex-direction:column;gap:12px}
+
+  /* checkbox gelap, aksen saat dicentang */
+  input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:17px;height:17px;border-radius:5px;
+    background:var(--panel-2);border:1px solid #3a3a40;display:inline-grid;place-items:center;cursor:pointer;transition:.12s;margin:0}
+  input[type=checkbox]:hover{border-color:var(--accent)}
+  input[type=checkbox]:checked{background:var(--accent);border-color:var(--accent)}
+  input[type=checkbox]:checked::after{content:"";width:9px;height:5px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:translateY(-1px) rotate(-45deg)}
+
   /* statistik */
-  .statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}
+  .statgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  @media(max-width:700px){.statgrid{grid-template-columns:repeat(2,1fr)}}
   .statcard{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:15px}
   .statcard b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
   .statcard small{color:var(--mute)}
@@ -247,6 +268,50 @@
     transition:.2s;pointer-events:none;z-index:40;max-width:90%;
     background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent)}
   #toast.show{opacity:1;transform:translate(-50%,0)}
+
+  /* ───── konsep sidebar ala Cloudflare One ───── */
+  .sidebar{transition:width .18s}
+  .brand{position:relative;padding-right:6px}
+  .brand .sbtoggle{margin-left:auto;width:30px;height:30px}
+  .sidebar.mini{width:64px;padding-left:10px;padding-right:10px}
+  .sidebar.mini .brand{padding:4px 0 20px;justify-content:center}
+  .sidebar.mini .brand-text{display:none}
+  .sidebar.mini .sbtoggle{display:none}
+  .sidebar.mini .brand-mark{cursor:pointer}
+  .sidebar.mini .stab{justify-content:center;padding:10px 0}
+  .sidebar.mini .stab span{display:none}
+  .sidebar.mini .sidebar-foot{justify-content:center}
+  .stab.on{font-weight:700}
+  .hero{gap:8px;padding:10px 18px 4px}
+  .orb{width:112px;height:112px;margin-bottom:12px;position:relative;background:var(--panel)}
+  .orb::before{content:"";position:absolute;inset:-14px;border-radius:50%;border:1px solid var(--line)}
+  .orb svg{width:46px;height:46px}
+  .orb.ready::before{border-color:rgba(54,193,119,.35)}
+  .orb.rec::before{border-color:rgba(240,67,75,.4)}
+  .hero h2{font-size:30px;font-weight:700;letter-spacing:-.3px;line-height:1.15}
+  .hero p{font-size:14.5px;max-width:380px}
+  .main-btn{margin-top:14px;padding:12px 38px;border-radius:99px;background:var(--accent);color:#1b1006;font-weight:700;font-size:15px;border:0;transition:.15s}
+  .main-btn:hover{background:var(--accent-hi);transform:none}
+  .main-btn.off{background:transparent;color:var(--text);border:1px solid #3a3a40}
+  .main-btn.off:hover{background:var(--panel)}
+  .main-btn:disabled{opacity:.5;cursor:default}
+  .homebox{width:min(440px,100%);gap:18px;align-items:stretch}
+  .modebox{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .modebox label{font-weight:700;font-size:13.5px}
+  .modebox select{height:42px;padding:0 12px;border-radius:8px;background:var(--panel);border:1px solid var(--line);color:var(--text);font-size:14px}
+  .modebox select:hover{border-color:#3a3a40}
+  .actions{gap:10px}
+  .act{padding:12px 14px;border-radius:10px}
+  .act b{font-size:14px}
+  .act small{font-size:12px}
+  /* penanda momen + ekspor */
+  .markbar{position:relative;height:18px;border-radius:6px;background:var(--panel-2);border:1px solid var(--line);margin-top:-4px}
+  .markbar i{position:absolute;top:2px;bottom:2px;width:6px;margin-left:-3px;border-radius:2px;background:var(--accent);cursor:pointer}
+  .markbar i:hover{background:var(--accent-hi)}
+  .markbar .head{position:absolute;top:0;bottom:0;width:1px;background:#fff6;pointer-events:none}
+  .renrow{display:flex;gap:8px}
+  .renrow input{flex:1}
+  .shell-foot{text-align:center;color:var(--mute);font-size:12px;padding-top:6px}
 </style>
 </head>
 <body>
@@ -266,6 +331,15 @@
       <button class="ghost" data-skip="2">+2</button>
       <button class="ghost" data-skip="10">+10</button>
       <button class="ghost" data-skip="60">+60 dtk</button>
+    </div>
+
+    <div id="markWrap" style="display:none">
+      <div class="markbar" id="markBar" title="Klik penanda untuk lompat ke momen itu"></div>
+      <div class="rowbtn" style="margin-top:8px;align-items:center">
+        <button class="ghost" id="bMarkPrev">◀ Momen sebelumnya</button>
+        <button class="ghost" id="bMarkNext">Momen berikutnya ▶</button>
+        <small style="color:var(--mute)" id="markInfo"></small>
+      </div>
     </div>
 
     <div class="trim">
@@ -296,7 +370,21 @@
       <button class="ghost" id="bCopy10">Salin versi ≤ 10 MB</button>
       <button class="ghost" id="bSendOne">Kirim ke Discord…</button>
       <button class="ghost" id="bShow">Tampilkan di folder</button>
+      <button class="ghost" id="bRen">Ganti nama</button>
       <button class="ghost danger" id="bDel">Hapus</button>
+    </div>
+    <div class="renrow" id="renRow" style="display:none">
+      <input type="text" id="renInp" maxlength="100" placeholder="Nama baru, mis. war vs OMC - 4 kill">
+      <button class="main-btn" id="renOk" style="margin:0;padding:8px 16px">Simpan</button>
+      <button class="ghost" id="renNo">Batal</button>
+    </div>
+    <div class="field">
+      <label>Ekspor vertikal 9:16 (TikTok / Shorts / Reels)</label>
+      <div class="rowbtn">
+        <button class="ghost" id="bV9fit">Pas, latar blur</button>
+        <button class="ghost" id="bV9crop">Crop tengah (zoom)</button>
+      </div>
+      <small>“Pas” menampilkan seluruh layar game di tengah. “Crop” memenuhi layar tapi sisi kiri dan kanan terpotong. Hasilnya jadi clip baru, 1080×1920.</small>
     </div>
     <small style="color:var(--mute)">“Salin” menaruh file di clipboard, lalu tinggal <kbd style="display:inline">Ctrl+V</kbd> di Discord / WhatsApp. Versi ≤ 10 MB cocok untuk Discord gratis.</small>
   </div>
@@ -354,7 +442,7 @@
 
 <div class="app">
   <aside class="sidebar">
-    <div class="brand"><span class="brand-mark">W</span>WarClip</div>
+    <div class="brand"><span class="brand-mark"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 745 379"><path fill="currentColor" fill-rule="evenodd" d="M0,3 L125,3 L235,139 L373,0 L509,139 L619,3 L745,3 L511,291 L373,147 L233,291Z M596,73 h49 v50 h-49Z M373,195 L489,313 L435,379 L373,317 L313,379 L257,313Z"/></svg></span><span class="brand-text">WarClip</span><button class="sfoot-btn sbtoggle" id="sbToggle" title="Ciutkan menu"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button></div>
     <nav class="snav">
       <button class="stab on" data-p="pHome"><svg viewBox="0 0 24 24"><path d="M15 10l4.55-2.27A1 1 0 0121 8.62v6.76a1 1 0 01-1.45.89L15 14M5 6h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2z"/></svg><span>Rekam</span></button>
       <button class="stab" data-p="pClips"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 7v12a1 1 0 001 1h14a1 1 0 001-1V7M4 7l1.5-3h13L20 7M9 11l6 3-6 3v-6z"/></svg><span>Clip saya</span></button>
@@ -379,8 +467,19 @@
         <p id="hDesc">Aktifkan supaya WarClip mulai merekam layar di background.</p>
         <div class="bar" id="barWrap" style="display:none"><div id="bar"></div></div>
         <div class="barlbl" id="barLbl"></div>
+        <div class="audline" id="audLine"></div>
+        <div class="audnote" id="audNote"></div>
         <button class="main-btn" id="bMain">Aktifkan Rekam Otomatis</button>
       </section>
+
+      <div class="modebox">
+        <label for="homeQ">Kualitas</label>
+        <select id="homeQ">
+          <option value="hemat">Hemat: file kecil</option>
+          <option value="standar">Standar: seimbang</option>
+          <option value="tinggi">Tinggi: paling jelas</option>
+        </select>
+      </div>
 
       <div class="actions">
         <button class="act" id="bClip">
@@ -393,17 +492,18 @@
           <b id="recTitle">Rekam Manual</b>
           <small id="recHint">Rekam terus sampai kamu tekan stop</small>
         </button>
+        <button class="act" id="bMark">
+          <kbd id="kMark">F8</kbd>
+          <b>Tandai Momen</b>
+          <small>Untuk war panjang, ditandai di editor</small>
+        </button>
       </div>
 
-      <div class="steps">
-        <span><em>1</em>Aktifkan rekam otomatis</span>
-        <span><em>2</em>Main / war</span>
-        <span><em>3</em>Tekan tombol simpan clip</span>
-      </div>
-    </div></div>
+      </div></div>
 
     <!-- HALAMAN CLIP -->
     <div class="pane card" id="pClips">
+        <div class="ptitle"><h2>Clip saya</h2><small>Semua clip yang sudah kamu simpan.</small></div>
         <div class="filters" id="filters"></div>
         <div id="clips"></div>
         <div class="selbar" id="selbar">
@@ -417,9 +517,9 @@
       </div>
 
       <!-- HALAMAN STATISTIK -->
-      <div class="pane card" id="pStats"><div id="statsBox"></div></div>
+      <div class="pane card" id="pStats"><div class="ptitle"><h2>Statistik</h2><small>Ringkasan clip dan pemakaian.</small></div><div id="statsBox"></div></div>
 
-      <div class="pane" id="pSet"><div class="setcols">
+      <div class="pane" id="pSet"><div class="ptitle"><h2>Pengaturan</h2><small>Atur kualitas, tombol, dan Discord.</small></div><div class="setcols">
         <div class="card" style="display:flex;flex-direction:column;gap:18px">
           <div class="sec">Rekaman</div>
           <div class="field">
@@ -450,6 +550,7 @@
             <div class="keys">
               <div><div class="keycap" id="hkClip"></div><small>Simpan clip · klik lalu tekan tombol</small></div>
               <div><div class="keycap" id="hkRec"></div><small>Rekam manual · klik lalu tekan tombol</small></div>
+              <div><div class="keycap" id="hkMark"></div><small>Tandai momen · klik lalu tekan tombol</small></div>
             </div>
           </div>
           <div class="field">
@@ -458,6 +559,7 @@
             <small>Berguna kalau kamu telat menekan tombol, jadi beberapa detik sesudah momen ikut masuk clip.</small>
           </div>
           <label class="chk"><input type="checkbox" id="sound"> Bunyi bip saat clip tersimpan</label>
+          <label class="chk"><input type="checkbox" id="popup"> Notifikasi kecil di pojok layar</label>
           </div>
         <div class="card" style="display:flex;flex-direction:column;gap:18px">
           <div class="sec">Penyimpanan</div>
@@ -548,12 +650,19 @@
           <div class="field"><label>Cara tangkap layar <small style="color:var(--mute)">(otomatis)</small></label>
             <select id="capture" disabled><option value="ddagrab">GPU (ddagrab)</option><option value="gdigrab">Standar (gdigrab)</option></select></div>
           <div class="field"><label>Monitor ke- <small style="color:var(--mute)">(otomatis)</small></label><input type="number" id="monitor" min="0" disabled></div>
-          <div class="field"><label>Suara game / sistem</label><select id="audio_device"></select><small>Sumber suara dari game dan Discord. Pakai Stereo Mix atau perangkat virtual (CABLE hanya jalan kalau output Windows diarahkan ke CABLE Input).</small></div>
-          <div class="field"><label>Mikrofon</label><select id="mic_device"></select><small>Suara kamu. Dicampur dengan suara game di clip.</small></div>
+          <div class="field"><label>Suara game / sistem</label><select id="game_audio"></select><small>Merekam suara yang keluar dari output Windows (game, Discord, musik), tanpa perangkat virtual. Pilih output yang kamu pakai kalau bukan bawaan.</small></div>
+          <div class="field"><label>Mikrofon</label><select id="mic_name"></select><small>Suara kamu. Dicampur dengan suara game di clip.</small></div>
+          <label class="chk" style="margin-top:6px"><input type="checkbox" id="audio_legacy"> Pakai cara lama (DirectShow)</label>
+          <div id="legacyAud" style="display:none;flex-direction:column;gap:18px">
+            <div class="field"><label>Suara game / sistem (lama)</label><select id="audio_device"></select><small>Butuh Stereo Mix atau perangkat virtual. CABLE hanya jalan kalau output Windows diarahkan ke CABLE Input.</small></div>
+            <div class="field"><label>Mikrofon (lama)</label><select id="mic_device"></select></div>
+          </div>
           <div class="field"><label>Lokasi ffmpeg <small style="color:var(--mute)">(otomatis)</small></label><input type="text" id="ffmpeg_path" disabled></div>
         </details>
       </div>
   </div></div>
+  <div class="shell-foot">WarClip  |  Rekam war FiveM, ringan</div>
+  </main>
 </div>
 
 <div id="toast"></div>
@@ -571,7 +680,7 @@ let sendNames = [], sendBusy = false;
 let filter = {fav:false, tag:null};
 let cur = null;                 // clip yang sedang dibuka di editor
 let trimS = 0, trimE = 0;
-const RESTART = ['quality','fps','encoder','capture','monitor','audio_device','mic_device','ffmpeg_path','out_dir'];
+const RESTART = ['quality','fps','encoder','capture','monitor','audio_device','mic_device','game_audio','mic_name','audio_legacy','ffmpeg_path','out_dir'];
 const ENC = {h264_nvenc:'NVIDIA NVENC (GPU)', h264_amf:'AMD AMF (GPU)', h264_qsv:'Intel QSV (GPU)', libx264:'CPU x264 (lebih berat)'};
 const QHINT = {hemat:'File kecil, gambar cukup jelas.', standar:'Seimbang antara kualitas dan ukuran.', tinggi:'Paling tajam, file paling besar.'};
 const QUICK = ['kill','war','lucu','fail'];
@@ -624,24 +733,40 @@ function askName(){
 }
 
 /* ───── perangkat audio ───── */
-let audioList=[];
-function fillAudio(){
-  [['audio_device','Tanpa suara game'],['mic_device','Tanpa mikrofon']].forEach(([id,none])=>{
-    const sel=$(id), cur=S?S[id]||'':'';
-    const names=[...audioList]; if(cur && !names.includes(cur)) names.unshift(cur);
-    sel.innerHTML=`<option value="">${none}</option>`+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
-    sel.value=cur;
-  });
+let audioList=[], nativeAud={outputs:[],inputs:[]};
+function fillSel(id,none,first,names){
+  const sel=$(id), cur=S?(S[id]==null?'':S[id]):'';
+  const list=[...names]; if(cur && cur!=='default' && !list.includes(cur)) list.unshift(cur);
+  sel.innerHTML=`<option value="">${none}</option>`+(first?`<option value="default">${first}</option>`:'')+list.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  sel.value=cur;
 }
-async function loadAudio(){ try{ audioList=await invoke('list_audio'); }catch(e){ audioList=[]; } if(S) fillAudio(); }
+function fillAudio(){
+  fillSel('game_audio','Tanpa suara game','Output bawaan Windows',nativeAud.outputs);
+  fillSel('mic_name','Tanpa mikrofon','Mikrofon bawaan Windows',nativeAud.inputs);
+  fillSel('audio_device','Tanpa suara game','',audioList);
+  fillSel('mic_device','Tanpa mikrofon','',audioList);
+  $('audio_legacy').checked=!!(S&&S.audio_legacy);
+  $('legacyAud').style.display=(S&&S.audio_legacy)?'flex':'none';
+}
+async function loadAudio(){
+  try{ nativeAud=(await invoke('list_audio_native'))||{outputs:[],inputs:[]}; }catch(e){ nativeAud={outputs:[],inputs:[]}; }
+  if(S&&S.audio_legacy){ try{ audioList=await invoke('list_audio'); }catch(e){ audioList=[]; } }
+  if(S) fillAudio();
+}
+/* level suara terakhir (10 detik) untuk indikator di Beranda */
+const audHist={g:[],m:[]};
+function audPush(a,v){ a.push(v==null?null:v); if(a.length>10) a.shift(); }
+function audState(a){ if(!a.length||a[a.length-1]==null) return null; return Math.max(...a.map(x=>x||0))>0.01?'on':'off'; }
 
 /* ───── render ───── */
 function render(){
   if(!S) return;
   $('kClip').textContent=nice(S.hotkey_clip); $('kRec').textContent=nice(S.hotkey_record);
   $('hkClip').textContent=nice(S.hotkey_clip); $('hkRec').textContent=nice(S.hotkey_record);
+  $('kMark').textContent=nice(S.hotkey_mark||'F8'); $('hkMark').textContent=nice(S.hotkey_mark||'F8');
   $('clipHint').textContent=S.clip_secs?`${S.clip_secs} detik terakhir`:`semua rekaman sementara (${durTxt(S.buffer_secs)})`;
   document.querySelectorAll('#qSeg button').forEach(b=>b.classList.toggle('on',b.dataset.q===S.quality));
+  if($('homeQ')) $('homeQ').value=S.quality;
   $('qHint').textContent=`${QHINT[S.quality]} (≈ ${(S.bitrate_kbps/1000).toFixed(1)} Mbps)`;
   $('clip_all').checked=!S.clip_secs; $('clip_secs').disabled=!S.clip_secs;
   $('clip_secs').value=S.clip_secs||45; $('vClip').textContent=S.clip_secs?S.clip_secs+' detik':'semua rekaman sementara';
@@ -650,7 +775,7 @@ function render(){
   $('bufHint').textContent=`Seberapa lama rekaman terakhir disimpan sementara. Memakai ruang disk (≈ ${gb} GB saat penuh), bukan RAM.`;
   $('after_secs').value=S.after_secs; $('vAfter').textContent=S.after_secs?S.after_secs+' detik':'mati';
   $('max_gb').value=S.max_gb; $('vMax').textContent=S.max_gb?S.max_gb+' GB':'tanpa batas';
-  ['sound','event_on','event_kill','event_death'].forEach(k=>$(k).checked=S[k]);
+  ['sound','popup','event_on','event_kill','event_death'].forEach(k=>$(k).checked=S[k]);
   if(document.activeElement!==$('discord_webhook')) $('discord_webhook').value=S.discord_webhook||'';
   $('discord_mb').value=String(S.discord_mb||10);
   if(document.activeElement!==$('relay_url')) $('relay_url').value=S.relay_url||'';
@@ -659,13 +784,13 @@ function render(){
   applyDcLock();
   $('portTxt').textContent='127.0.0.1:'+S.event_port;
   fillAudio();
-  ['out_dir','fps','encoder','capture','monitor','audio_device','ffmpeg_path'].forEach(k=>{ if(document.activeElement!==$(k)) $(k).value=S[k]; });
+  ['out_dir','fps','encoder','capture','monitor','ffmpeg_path'].forEach(k=>{ if(document.activeElement!==$(k)) $(k).value=S[k]; });
   const rows=[
     ['FFmpeg','<span class="ok">✓ Siap</span>'],
     ['Encoder', S.encoder==='libx264'?`<span class="warn">${ENC[S.encoder]}</span>`:`<span class="ok">✓ ${ENC[S.encoder]||S.encoder}</span>`],
     ['Capture', S.capture==='ddagrab'?'<span class="ok">✓ GPU (ringan)</span>':'<span class="warn">Standar</span>'],
-    ['Audio', S.audio_device?`<span class="ok">✓ ${esc(S.audio_device)}</span>`:'<span class="warn">Tanpa suara</span>'],
-    ['Mikrofon', S.mic_device?`<span class="ok">✓ ${esc(S.mic_device)}</span>`:'<span class="warn">Tanpa mikrofon</span>'],
+    ['Audio', S.audio_legacy?(S.audio_device?`<span class="ok">✓ ${esc(S.audio_device)}</span>`:'<span class="warn">Tanpa suara</span>'):(S.game_audio?`<span class="ok">✓ ${S.game_audio==='default'?'Output bawaan':esc(S.game_audio)}</span>`:'<span class="warn">Tanpa suara</span>')],
+    ['Mikrofon', S.audio_legacy?(S.mic_device?`<span class="ok">✓ ${esc(S.mic_device)}</span>`:'<span class="warn">Tanpa mikrofon</span>'):(S.mic_name?`<span class="ok">✓ ${S.mic_name==='default'?'Mikrofon bawaan':esc(S.mic_name)}</span>`:'<span class="warn">Tanpa mikrofon</span>')],
     ['Layar', `${S.screen_w}×${S.screen_h} · ${S.fps} FPS`],
   ];
   $('sysRows').innerHTML=rows.map(r=>`<div class="row"><span>${r[0]}</span><span>${r[1]}</span></div>`).join('');
@@ -679,11 +804,11 @@ function paintStatus(){
   navHome.classList.toggle('rec',st.recording);
   navHome.classList.toggle('ready',!st.recording&&st.buffering);
   if(st.recording){
-    $('hTitle').textContent='Sedang merekam '+mmss(st.rec_secs);
+    $('hTitle').textContent='Merekam '+mmss(st.rec_secs);
     $('hDesc').textContent='Layar direkam terus sampai kamu menekan stop.';
   }else if(st.buffering){
-    $('hTitle').textContent='Aktif, merekam di background';
-    $('hDesc').textContent=S.clip_secs?`Tekan ${nice(S.hotkey_clip)} kapan saja untuk menyimpan ${S.clip_secs} detik terakhir.`:`Tekan ${nice(S.hotkey_clip)} untuk menyimpan semua rekaman sementara, lalu potong sendiri di editor.`;
+    $('hTitle').textContent='Aktif';
+    $('hDesc').textContent=S.clip_secs?`WarClip merekam di background. Tekan ${nice(S.hotkey_clip)} untuk menyimpan ${S.clip_secs} detik terakhir.`:`Tekan ${nice(S.hotkey_clip)} untuk menyimpan semua rekaman sementara, lalu potong sendiri di editor.`;
   }else{
     $('hTitle').textContent='Belum aktif';
     $('hDesc').textContent='Aktifkan supaya WarClip mulai merekam layar di background.';
@@ -695,6 +820,18 @@ function paintStatus(){
     $('bar').style.width=pct+'%';
     $('barLbl').textContent=`Rekaman tersimpan sementara: ${durTxt(Math.min(have,S.buffer_secs))} / ${durTxt(S.buffer_secs)}`;
   }else $('barLbl').textContent='';
+  {
+    const parts=[], on=st.buffering&&!(S.audio_legacy);
+    if(on){
+      [['Suara game',audHist.g],['Mikrofon',audHist.m]].forEach(([n,a])=>{
+        const v=audState(a);
+        if(v==='on') parts.push(`<span class="on"><i></i>${n}: terdengar</span>`);
+        else if(v==='off') parts.push(`<span class="off"><i></i>${n}: diam</span>`);
+      });
+    }
+    $('audLine').innerHTML=parts.join('');
+    $('audNote').textContent=on?(st.audio_note||''):'';
+  }
   $('bMain').textContent=st.buffering?'Matikan Rekam Otomatis':'Aktifkan Rekam Otomatis';
   $('bMain').className='main-btn'+(st.buffering?' off':'');
   $('bMain').disabled=st.recording;
@@ -705,7 +842,7 @@ function paintStatus(){
 }
 
 async function poll(){
-  try{ st=await invoke('status'); paintStatus(); if(st.error) showErr(st.error); }catch(e){}
+  try{ st=await invoke('status'); audPush(audHist.g,st.audio_game); audPush(audHist.m,st.audio_mic); paintStatus(); if(st.error) showErr(st.error); }catch(e){}
 }
 
 /* ───── simpan pengaturan ───── */
@@ -789,13 +926,34 @@ function openClip(c){
   cur=c; trimS=0; trimE=0; segs=[]; paintSegs();
   $('mName').textContent=c.name;
   const v=$('mVid'); v.src=convertFileSrc(c.path);
+  $('renRow').style.display='none';
   v.onloadedmetadata=()=>{ trimE=v.duration; paintModal(); };
   $('bDel').classList.remove('arm'); $('bDel').textContent='Hapus';
   paintModal(); $('modal').classList.add('show');
 }
 function closeModal(){ const v=$('mVid'); v.pause(); v.removeAttribute('src'); v.load(); $('modal').classList.remove('show'); cur=null; }
+function paintMarks(){
+  const v=$('mVid'), marks=(cur&&cur.marks)||[], dur=v.duration;
+  $('markWrap').style.display=marks.length?'':'none';
+  if(!marks.length) return;
+  const bar=$('markBar'); bar.innerHTML='';
+  if(dur&&isFinite(dur)){
+    marks.forEach(t=>{ const i=document.createElement('i'); i.style.left=(t/dur*100)+'%'; i.title='Momen di '+tfmt(t);
+      i.onclick=()=>{ v.currentTime=Math.max(0,t-3); }; bar.appendChild(i); });
+    const h=document.createElement('div'); h.className='head'; h.id='markHead'; h.style.left=(v.currentTime/dur*100)+'%'; bar.appendChild(h);
+  }
+  $('markInfo').textContent=marks.length+' momen ditandai. Lompat mundur 3 detik sebelum momen.';
+}
+function jumpMark(dir){
+  const v=$('mVid'), m=[...((cur&&cur.marks)||[])].sort((a,b)=>a-b); if(!m.length) return;
+  const t=v.currentTime+3.2; // posisi acuan: momen yang akan datang dihitung dari "t - 3"
+  let tgt = dir>0 ? m.find(x=>x>t) : [...m].reverse().find(x=>x<v.currentTime+2.8);
+  if(tgt===undefined){ toast(dir>0?'Tidak ada momen berikutnya':'Tidak ada momen sebelumnya'); return; }
+  v.currentTime=Math.max(0,tgt-3);
+}
 function paintModal(){
   if(!cur) return;
+  paintMarks();
   $('tS').textContent=tfmt(trimS); $('tE').textContent=tfmt(trimE);
   $('bFav').textContent=cur.fav?'★ Favorit':'☆ Favorit';
   const te=$('tagEdit'); te.innerHTML='';
@@ -807,6 +965,31 @@ function paintModal(){
   QUICK.filter(t=>!cur.tags.includes(t)).forEach(t=>{ const b=document.createElement('button'); b.className='qtag'; b.textContent='+ '+t; b.onclick=()=>saveMeta(cur.name,cur.fav,[...cur.tags,t]); q.appendChild(b); });
 }
 $('mClose').onclick=closeModal;
+$('mVid').addEventListener('timeupdate',()=>{ const h=$('markHead'), v=$('mVid'); if(h&&v.duration) h.style.left=(v.currentTime/v.duration*100)+'%'; });
+$('bMarkPrev').onclick=()=>jumpMark(-1);
+$('bMarkNext').onclick=()=>jumpMark(1);
+$('bRen').onclick=()=>{ if(!cur) return; $('renRow').style.display='flex'; const i=$('renInp'); i.value=cur.name.replace(/\.mp4$/i,''); i.focus(); i.select(); };
+$('renNo').onclick=()=>{ $('renRow').style.display='none'; };
+async function doRename(){
+  if(!cur) return; const v=$('renInp').value;
+  try{
+    const n=await invoke('rename_clip',{name:cur.name,newName:v});
+    $('renRow').style.display='none';
+    await loadClips();
+    const c=clips.find(x=>x.name===n); if(c){ cur=c; $('mName').textContent=c.name; paintModal(); }
+    toast('Nama diganti');
+  }catch(e){ toast(String(e)); }
+}
+$('renOk').onclick=doRename;
+$('renInp').onkeydown=e=>{ if(e.key==='Enter') doRename(); else if(e.key==='Escape'){ e.stopPropagation(); $('renRow').style.display='none'; } };
+async function doVertical(mode,btn){
+  if(!cur) return; const old=btn.textContent; $('bV9fit').disabled=$('bV9crop').disabled=true; btn.textContent='Memproses…';
+  try{ const n=await invoke('export_vertical',{name:cur.name,mode}); toast('Clip 9:16 dibuat: '+n); await loadClips(); }
+  catch(e){ toast(String(e)); }
+  $('bV9fit').disabled=$('bV9crop').disabled=false; btn.textContent=old;
+}
+$('bV9fit').onclick=e=>doVertical('fit',e.currentTarget);
+$('bV9crop').onclick=e=>doVertical('crop',e.currentTarget);
 $('modal').onclick=e=>{ if(e.target.id==='modal') closeModal(); };
 $('bSetS').onclick=()=>{ trimS=$('mVid').currentTime; if(trimE<=trimS+0.5) trimE=$('mVid').duration; paintModal(); };
 $('bSetE').onclick=()=>{ trimE=$('mVid').currentTime; paintModal(); };
@@ -1021,8 +1204,7 @@ function bindKeycap(el,key){
       ev.preventDefault(); ev.stopPropagation();
       if(ev.key==='Escape'){ done(); return; }
       const c=combo(ev); if(!c) return;
-      const other = key==='hotkey_clip'?S.hotkey_record:S.hotkey_clip;
-      if(c===other){ toast('Tombol itu sudah dipakai fungsi lain'); done(); return; }
+      if(['hotkey_clip','hotkey_record','hotkey_mark'].some(k=>k!==key&&S[k]===c)){ toast('Tombol itu sudah dipakai fungsi lain'); done(); return; }
       done(); setKey(key,c);
     };
     const done=()=>{ window.removeEventListener('keydown',h,true); el.classList.remove('listen'); render(); };
@@ -1040,6 +1222,7 @@ $('bClip').onclick=async()=>{
   if(!st.buffering){ toast('Aktifkan rekam otomatis dulu'); return; }
   try{ await invoke('save_clip',{secs:0}); }catch(e){ toast(String(e)); }
 };
+$('bMark').onclick=async()=>{ try{ await invoke('mark_moment'); }catch(e){ toast(String(e)); } };
 $('bRec').onclick=async()=>{ showErr(''); try{ await invoke('toggle_record'); }catch(e){ showErr(String(e)); } poll(); };
 $('bFolder').onclick=()=>invoke('reveal',{path:S.out_dir});
 $('bDetect').onclick=()=>runDetect(false);
@@ -1105,7 +1288,7 @@ function renderStats(){
       <div class="sec" style="margin-bottom:4px">Tag paling sering dipakai</div>
       ${tagRows.map(([t,n])=>`<div class="barrow"><span class="lbl">#${esc(t)}</span><span class="bb"><i style="width:${n/maxTag*100}%"></i></span><span class="n">${n}</span></div>`).join('')}
     </div>`:''}
-    <div class="rowbtn" style="gap:20px">
+    <div class="card" style="padding:14px 16px;display:flex;gap:40px">
       <small style="color:var(--mute)">Clip tertua <b style="color:var(--text);display:block;font-weight:600">${oldest?new Date(oldest.modified*1000).toLocaleDateString('id-ID'):'-'}</b></small>
       <small style="color:var(--mute)">Clip terbaru <b style="color:var(--text);display:block;font-weight:600">${newest?new Date(newest.modified*1000).toLocaleDateString('id-ID'):'-'}</b></small>
     </div>
@@ -1117,6 +1300,7 @@ function renderHelp(){
   const rows=[
     [nice(S.hotkey_clip),'Simpan clip (momen terakhir)'],
     [nice(S.hotkey_record),'Mulai / stop rekam manual'],
+    [nice(S.hotkey_mark||'F8'),'Tandai momen penting (muncul di timeline editor clip)'],
     ['−60 / −10 / −2 / +2 / +10 / +60','Geser posisi video di editor clip'],
     ['Tandai awal / akhir','Tentukan bagian yang mau dipotong'],
     ['Enter','Tambah tag baru (saat mengetik di kolom tag)'],
@@ -1141,16 +1325,26 @@ async function checkUpdate(){
   }catch(e){ /* diam-diam gagal: cek koneksi / belum ada version.json */ }
 }
 document.querySelectorAll('#qSeg button').forEach(b=>b.onclick=()=>setKey('quality',b.dataset.q));
+$('homeQ').onchange=e=>setKey('quality',e.target.value);
+(function(){
+  const sb=document.querySelector('.sidebar');
+  const set=m=>{ sb.classList.toggle('mini',m); try{localStorage.setItem('wc_mini',m?'1':'0');}catch(e){} };
+  try{ if(localStorage.getItem('wc_mini')==='1') sb.classList.add('mini'); }catch(e){}
+  $('sbToggle').onclick=()=>set(true);
+  sb.querySelector('.brand-mark').onclick=()=>{ if(sb.classList.contains('mini')) set(false); };
+})();
+
 $('clip_secs').oninput=e=>{ S.clip_secs=+e.target.value; if(S.buffer_secs<S.clip_secs) S.buffer_secs=Math.min(1800,Math.ceil((S.clip_secs+10)/60)*60); render(); queueSave('clip_secs'); };
 $('clip_all').onchange=e=>{ S.clip_secs=e.target.checked?0:45; if(!e.target.checked&&S.buffer_secs<S.clip_secs) S.buffer_secs=60; render(); queueSave('clip_secs'); };
 $('after_secs').oninput=e=>{ S.after_secs=+e.target.value; render(); queueSave('after_secs'); };
 $('max_gb').oninput=e=>{ S.max_gb=+e.target.value; render(); queueSave('max_gb'); };
 $('buffer_secs').oninput=e=>{ S.buffer_secs=Math.max(+e.target.value,S.clip_secs); render(); queueSave('buffer_secs'); };
-['sound','event_on','event_kill','event_death'].forEach(k=>{ $(k).onchange=e=>{ S[k]=e.target.checked; queueSave(k); }; });
-[['out_dir','text'],['audio_device','text'],['mic_device','text'],['ffmpeg_path','text'],['monitor','num'],['fps','num'],['encoder','text'],['capture','text']].forEach(([k,t])=>{
-  $(k).onchange=e=>{ S[k]=t==='num'?Number(e.target.value):e.target.value.trim(); queueSave(k); render(); };
+['sound','popup','event_on','event_kill','event_death'].forEach(k=>{ $(k).onchange=e=>{ S[k]=e.target.checked; queueSave(k); }; });
+[['out_dir','text'],['audio_device','text'],['mic_device','text'],['game_audio','raw'],['mic_name','raw'],['ffmpeg_path','text'],['monitor','num'],['fps','num'],['encoder','text'],['capture','text']].forEach(([k,t])=>{
+  $(k).onchange=e=>{ S[k]=t==='num'?Number(e.target.value):(t==='raw'?e.target.value:e.target.value.trim()); queueSave(k); render(); };
 });
-bindKeycap($('hkClip'),'hotkey_clip'); bindKeycap($('hkRec'),'hotkey_record');
+$('audio_legacy').onchange=e=>{ S.audio_legacy=e.target.checked; fillAudio(); if(e.target.checked) loadAudio(); queueSave('audio_legacy'); render(); };
+bindKeycap($('hkClip'),'hotkey_clip'); bindKeycap($('hkRec'),'hotkey_record'); bindKeycap($('hkMark'),'hotkey_mark');
 
 listen('toast',e=>{ toast(e.payload); poll(); });
 listen('clips-changed',loadClips);
