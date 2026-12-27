@@ -417,7 +417,7 @@ fn build_args(s: &Settings, seg_dir: &PathBuf, audio_port: Option<u16>) -> Vec<S
     // audio native: satu aliran PCM 48 kHz stereo yang sudah dicampur, dikirim lewat TCP lokal
     let native = !s.audio_legacy && audio_port.is_some();
     if let (true, Some(port)) = (native, audio_port) {
-        a.extend(["-thread_queue_size", "512", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i"].map(String::from));
+        a.extend(["-f", "s16le", "-ar", "48000", "-ac", "2", "-i"].map(String::from));
         a.push(format!("tcp://127.0.0.1:{}", port));
         a.extend(["-af", "aresample=async=1000"].map(String::from));
     }

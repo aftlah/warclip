@@ -608,7 +608,7 @@ mod tests {
 
         let mut ff = Command::new("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30"])
-            .args(["-thread_queue_size", "512", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i"])
+            .args(["-f", "s16le", "-ar", "48000", "-ac", "2", "-i"])
             .arg(format!("tcp://127.0.0.1:{}", port))
             .args(["-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "128k", "-af", "aresample=async=1000"])
             .arg(&out)
