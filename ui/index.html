@@ -38,6 +38,8 @@
   .sfoot-btn svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
   .sfoot-btn:hover{color:var(--text);background:var(--panel)}
   .sfoot-btn.upd{color:var(--accent)}
+  .ver-tag{padding:8px 4px 2px;font-size:11px;line-height:1.5;color:var(--mute);user-select:none}
+  .sidebar.mini .ver-tag{display:none}
 
   .shell-main{flex:1;min-width:0;display:flex;flex-direction:column;padding:22px 28px;gap:14px}
 
@@ -465,6 +467,7 @@
       <button id="bHelp" class="sfoot-btn" title="Daftar tombol pintas"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h0M10 9h0M14 9h0M18 9h0M6 13h12"/></svg></button>
       <button id="updateChip" class="sfoot-btn upd" style="display:none" title="Klik untuk unduh"><svg viewBox="0 0 24 24"><path d="M12 4v12m0 0l-4-4m4 4l4-4M5 20h14"/></svg></button>
     </div>
+    <div class="ver-tag" id="verTag">WarClip<br>© 2026 Aftlah</div>
   </aside>
 
   <main class="shell-main">
@@ -1396,9 +1399,16 @@ async function checkUpdate(){
   try{
     const info=await invoke('check_update');
     if(info){
-      $('updateChip').title='Update v'+info.version+' tersedia — klik untuk unduh';
-      $('updateChip').style.display='flex';
-      $('updateChip').onclick=()=>info.url&&invoke('open_url',{url:info.url});
+      const chip=$('updateChip'); let busy=false;
+      chip.title='Update v'+info.version+' tersedia — klik untuk pasang';
+      chip.style.display='flex';
+      chip.onclick=async()=>{
+        if(busy) return;
+        if(!confirm('Pasang update v'+info.version+' sekarang?\n\nWarClip akan tertutup, memasang versi baru, lalu terbuka lagi sendiri. Rekaman yang sedang berjalan akan dihentikan.')) return;
+        busy=true; chip.style.opacity='.5'; toast('Mengunduh update… jangan tutup app');
+        try{ await invoke('install_update'); toast('Memasang update…'); }
+        catch(e){ busy=false; chip.style.opacity=''; toast(String(e)+' — membuka halaman unduhan'); if(info.url) invoke('open_url',{url:info.url}); }
+      };
     }
   }catch(e){ /* diam-diam gagal: cek koneksi / belum ada version.json */ }
 }
@@ -1433,6 +1443,7 @@ listen('clips-changed',loadClips);
   if(!S.configured) await runDetect(true); else render();
   loadAudio(); loadClips(); poll(); setInterval(poll,1000);
   checkUpdate();
+  try{ const v=await invoke('app_version'); $('verTag').innerHTML='WarClip v'+esc(v)+'<br>© 2026 Aftlah'; }catch(e){}
 })();
 $('audio_device').closest('details').addEventListener('toggle',e=>{ if(e.target.open) loadAudio(); });
 </script>

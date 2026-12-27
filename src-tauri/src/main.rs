@@ -285,6 +285,10 @@ fn list_audio_names(p: &str) -> Vec<String> {
     names
 }
 
+/// Versi aplikasi (dari Cargo.toml).
+#[tauri::command]
+fn app_version() -> String { env!("CARGO_PKG_VERSION").to_string() }
+
 /// Daftar perangkat audio (dshow) untuk pilihan di Pengaturan.
 /// Level suara puncak (0..1) sejak panggilan sebelumnya; None = sumber mati. Dipanggil UI ~4x/detik.
 #[tauri::command]
@@ -1880,7 +1884,9 @@ async fn create_thread(sh: State<'_, Shared>, name: String) -> Result<ThreadItem
 
 /// File JSON statis di hosting sendiri (sama tempat relay Discord). Format:
 /// {"version":"1.2.0","notes":"Catatan singkat","url":"https://.../download"}
-const UPDATE_URL: &str = "https://aftlah.my.id/warclip/version.json";
+const RELEASE_API: &str = "https://api.github.com/repos/aftlah/warclip/releases/latest";
+const INSTALLER_URL: &str = "https://github.com/aftlah/warclip/releases/latest/download/WarClip-Setup.exe";
+const DOWNLOAD_PAGE: &str = "https://aftlah.my.id/warclip/download/";
 
 #[derive(Serialize, Deserialize, Default)]
 struct UpdateInfo {
@@ -1912,7 +1918,7 @@ fn is_newer(remote: &str, current: &str) -> bool {
     false
 }
 
-/// Cek versi terbaru dari version.json. None = sudah versi terbaru / tidak ada info.
+/// Cek versi terbaru dari rilis GitHub. None = sudah versi terbaru / tidak ada info.
 #[tauri::command]
 async fn check_update() -> Result<Option<UpdateInfo>, String> {
     let resp = std::env::temp_dir().join(format!(
@@ -1920,9 +1926,9 @@ async fn check_update() -> Result<Option<UpdateInfo>, String> {
         chrono::Local::now().timestamp_millis()
     ));
     let ok = ff("curl.exe")
-        .args(["-sS", "--max-time", "10", "-o"])
+        .args(["-sS", "--max-time", "10", "-H", "User-Agent: WarClip", "-o"])
         .arg(&resp)
-        .arg(UPDATE_URL)
+        .arg(RELEASE_API)
         .stdin(Stdio::null())
         .status()
         .map(|s| s.success())
@@ -1932,16 +1938,64 @@ async fn check_update() -> Result<Option<UpdateInfo>, String> {
     if !ok || text.trim().is_empty() {
         return Err("Gagal cek update".into());
     }
-    let info: UpdateInfo =
-        serde_json::from_str(&text).map_err(|_| "Balasan version.json tidak dikenal".to_string())?;
-    if info.version.trim().is_empty() {
-        return Err("Balasan version.json tidak dikenal".into());
+    let j: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| "Balasan rilis tidak dikenal".to_string())?;
+    let tag = j.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").trim().trim_start_matches('v').to_string();
+    if tag.is_empty() {
+        return Err("Balasan rilis tidak dikenal".into());
     }
-    if is_newer(&info.version, env!("CARGO_PKG_VERSION")) {
-        Ok(Some(info))
+    if is_newer(&tag, env!("CARGO_PKG_VERSION")) {
+        Ok(Some(UpdateInfo {
+            version: tag,
+            notes: j.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            url: DOWNLOAD_PAGE.to_string(),
+        }))
     } else {
         Ok(None)
     }
+}
+
+/// Unduh installer terbaru dari rilis GitHub lalu jalankan: pemasangan berjalan sendiri
+/// (progress kecil), app lama ditutup, dan app baru terbuka lagi setelah selesai.
+/// URL installer sengaja tertanam di sini (bukan dibaca dari server) supaya hanya file
+/// dari rilis GitHub proyek ini yang pernah dijalankan.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    use std::io::Read as _;
+    let path = std::env::temp_dir().join("WarClip-Update.exe");
+    let _ = fs::remove_file(&path);
+    let ok = ff("curl.exe")
+        .args(["-sSL", "--fail", "--max-time", "900", "-o"])
+        .arg(&path)
+        .arg(INSTALLER_URL)
+        .stdin(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        let _ = fs::remove_file(&path);
+        return Err("Gagal mengunduh update. Cek koneksi internet.".into());
+    }
+    let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let mut head = [0u8; 2];
+    let magic_ok = fs::File::open(&path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && &head == b"MZ";
+    if size < 5_000_000 || !magic_ok {
+        let _ = fs::remove_file(&path);
+        return Err("File update tidak valid".into());
+    }
+    // /P = tampilan progress otomatis, /UPDATE = mode update, /R = buka app lagi setelah selesai
+    Command::new(&path)
+        .args(["/P", "/UPDATE", "/R"])
+        .spawn()
+        .map_err(|e| format!("Gagal menjalankan installer: {e}"))?;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        app.exit(0);
+    });
+    Ok(())
 }
 
 /// Buka URL di browser default (mis. link download update).
@@ -2278,6 +2332,8 @@ fn main() {
             list_audio,
             list_audio_native,
             audio_levels,
+            app_version,
+            install_update,
             trim_clip,
             cut_segments,
             copy_clip,
