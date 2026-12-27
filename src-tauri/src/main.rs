@@ -208,13 +208,16 @@ fn run_ok(p: &str, args: &[&str]) -> bool {
 }
 
 fn find_ffmpeg(cur: &str) -> Option<String> {
-    let mut c: Vec<String> = vec![cur.to_string(), "ffmpeg".into()];
+    // ffmpeg bawaan installer (di samping WarClip.exe) didahulukan sebelum yang ada di PATH,
+    // supaya versi lama di PATH tidak terpakai
+    let mut c: Vec<String> = vec![cur.to_string()];
     if let Ok(exe) = std::env::current_exe() {
         if let Some(d) = exe.parent() {
             c.push(d.join("ffmpeg.exe").to_string_lossy().to_string());
             c.push(d.join("bin").join("ffmpeg.exe").to_string_lossy().to_string());
         }
     }
+    c.push("ffmpeg".into());
     if let Ok(v) = std::env::var("LOCALAPPDATA") {
         c.push(format!("{}\\Microsoft\\WinGet\\Links\\ffmpeg.exe", v));
     }
@@ -283,6 +286,12 @@ fn list_audio_names(p: &str) -> Vec<String> {
 }
 
 /// Daftar perangkat audio (dshow) untuk pilihan di Pengaturan.
+/// Level suara puncak (0..1) sejak panggilan sebelumnya; None = sumber mati. Dipanggil UI ~4x/detik.
+#[tauri::command]
+fn audio_levels(sh: State<'_, Shared>) -> audio::Levels {
+    sh.lock().unwrap().audio.as_ref().map(|a| a.levels()).unwrap_or_default()
+}
+
 /// Daftar perangkat audio native (WASAPI): output (untuk suara game) dan input (mikrofon).
 #[tauri::command]
 async fn list_audio_native() -> Result<audio::DeviceLists, String> {
@@ -878,9 +887,6 @@ struct Status {
     rec_secs: u64,
     segments: usize,
     error: Option<String>,
-    /// level terakhir (0..1) sejak status sebelumnya; None = sumber mati
-    audio_game: Option<f32>,
-    audio_mic: Option<f32>,
     audio_note: String,
 }
 
@@ -959,10 +965,7 @@ fn status(sh: State<'_, Shared>) -> Status {
             a.stop();
         }
     }
-    let lv = e.audio.as_ref().map(|a| a.levels()).unwrap_or_default();
     Status {
-        audio_game: lv.game,
-        audio_mic: lv.mic,
         audio_note: e.audio_note.clone(),
         buffering: e.child.is_some(),
         recording: e.rec_began.is_some(),
@@ -2274,6 +2277,7 @@ fn main() {
             delete_clips,
             list_audio,
             list_audio_native,
+            audio_levels,
             trim_clip,
             cut_segments,
             copy_clip,

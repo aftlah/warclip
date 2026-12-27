@@ -4,8 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "tauri dev",
-    "build": "tauri build",
-    "icon": "tauri icon app-icon.png"
+    "build": "tauri build --config src-tauri/tauri.bundle.json",
+    "icon": "tauri icon app-icon.png",
+    "prebuild": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/get-ffmpeg.ps1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

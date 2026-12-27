@@ -1,0 +1,59 @@
+name: Build installer
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Unit tests (Rust)
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: Download ffmpeg
+        shell: pwsh
+        run: ./scripts/get-ffmpeg.ps1
+
+      - name: Build installer
+        run: npx tauri build --config src-tauri/tauri.bundle.json
+
+      - name: Name the installer
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Copy-Item $exe.FullName "WarClip-Setup.exe"
+          Get-Item WarClip-Setup.exe | Select-Object Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WarClip-Setup
+          path: WarClip-Setup.exe
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: WarClip-Setup.exe
+          generate_release_notes: true

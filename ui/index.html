@@ -55,9 +55,12 @@
   .bar{width:100%;max-width:360px;height:6px;border-radius:99px;background:var(--panel-2);overflow:hidden;margin-top:2px}
   .bar div{height:100%;width:0;background:var(--accent);transition:width .6s}
   .barlbl{font-size:12px;color:var(--mute)}
-  .audline{font-size:12px;color:var(--mute);display:flex;gap:14px;flex-wrap:wrap;justify-content:center;min-height:16px}
-  .audline i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mute);margin-right:6px;vertical-align:1px}
-  .audline .on i{background:var(--ok)} .audline .off i{background:var(--warn)}
+  .meters{display:none;flex-direction:column;gap:8px;width:100%;max-width:360px}
+  .meter{display:grid;grid-template-columns:84px 1fr 66px;align-items:center;gap:10px;font-size:12px;color:var(--mute)}
+  .meter .trk{height:6px;border-radius:3px;background:#1d1d20;overflow:hidden}
+  .meter .fil{height:100%;width:0;background:var(--ok);border-radius:3px;transition:width .08s linear}
+  .meter .stt{text-align:right}
+  .meter.off .stt{color:var(--warn)} .meter.on .stt{color:var(--ok)}
   .audnote{font-size:12px;color:var(--warn);text-align:center;max-width:420px}
 
   .main-btn{margin-top:6px;padding:12px 32px;border-radius:99px;font-weight:700;color:#fff;
@@ -181,6 +184,14 @@
   summary{cursor:pointer;font-weight:600;color:var(--mute)}
   details[open] summary{color:var(--text)}
   details .field{margin-top:12px}
+  .guide{display:flex;flex-direction:column;gap:10px;max-width:760px}
+  .guide details>div{margin-top:12px;color:var(--mute);font-size:13.5px;line-height:1.6;display:flex;flex-direction:column;gap:8px}
+  .guide b{color:var(--text);font-weight:600}
+  .guide kbd{background:#1d1d20;border:1px solid var(--line);border-radius:6px;padding:1px 7px;font:600 12px ui-monospace,Consolas,monospace;color:var(--text)}
+  .guide ul,.guide ol{margin:0 0 0 18px;display:flex;flex-direction:column;gap:5px;padding:0}
+  .guide table{border-collapse:collapse;width:100%}
+  .guide td{padding:7px 10px 7px 0;vertical-align:top;border-top:1px solid var(--line)}
+  .guide td:first-child{color:var(--text);white-space:nowrap;font-weight:600;padding-right:16px}
   details ol{margin:10px 0 0 18px;color:var(--mute);font-size:13px;display:flex;flex-direction:column;gap:4px}
   code{background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:1px 7px;font:12.5px ui-monospace,Consolas,monospace;color:var(--text)}
   code.block{display:block;padding:9px 12px;user-select:all;margin-top:8px}
@@ -448,6 +459,7 @@
       <button class="stab" data-p="pClips"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 7v12a1 1 0 001 1h14a1 1 0 001-1V7M4 7l1.5-3h13L20 7M9 11l6 3-6 3v-6z"/></svg><span>Clip saya</span></button>
       <button class="stab" data-p="pStats"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span>Statistik</span></button>
       <button class="stab" data-p="pSet"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.8 1.8 0 00.36 2L20 17.3a2 2 0 11-2.8 2.8l-.2-.2a1.8 1.8 0 00-2-.37 1.8 1.8 0 00-1.1 1.66V21.5a2 2 0 11-4 0v-.1a1.8 1.8 0 00-1.17-1.66 1.8 1.8 0 00-2 .37l-.2.2A2 2 0 013.6 17.3l.2-.2a1.8 1.8 0 00.37-2 1.8 1.8 0 00-1.66-1.1H2.5a2 2 0 110-4h.1A1.8 1.8 0 004.3 8.8a1.8 1.8 0 00-.37-2l-.2-.2A2 2 0 016.5 3.8l.2.2a1.8 1.8 0 002 .37H8.8A1.8 1.8 0 009.9 2.5v-.1a2 2 0 114 0v.1a1.8 1.8 0 001.07 1.73 1.8 1.8 0 002-.37l.2-.2a2 2 0 112.8 2.8l-.2.2a1.8 1.8 0 00-.37 2v.1a1.8 1.8 0 001.66 1.07h.1a2 2 0 110 4h-.1a1.8 1.8 0 00-1.66 1.1z"/></svg><span>Pengaturan</span></button>
+      <button class="stab" data-p="pGuide"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 114 2c-.9.6-1.6 1.1-1.6 2.1M12 17h0"/></svg><span>Panduan</span></button>
     </nav>
     <div class="sidebar-foot">
       <button id="bHelp" class="sfoot-btn" title="Daftar tombol pintas"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h0M10 9h0M14 9h0M18 9h0M6 13h12"/></svg></button>
@@ -467,7 +479,10 @@
         <p id="hDesc">Aktifkan supaya WarClip mulai merekam layar di background.</p>
         <div class="bar" id="barWrap" style="display:none"><div id="bar"></div></div>
         <div class="barlbl" id="barLbl"></div>
-        <div class="audline" id="audLine"></div>
+        <div class="meters" id="meters">
+          <div class="meter" id="mtG"><span>Suara game</span><div class="trk"><div class="fil"></div></div><span class="stt">–</span></div>
+          <div class="meter" id="mtM"><span>Mikrofon</span><div class="trk"><div class="fil"></div></div><span class="stt">–</span></div>
+        </div>
         <div class="audnote" id="audNote"></div>
         <button class="main-btn" id="bMain">Aktifkan Rekam Otomatis</button>
       </section>
@@ -519,6 +534,7 @@
       <!-- HALAMAN STATISTIK -->
       <div class="pane card" id="pStats"><div class="ptitle"><h2>Statistik</h2><small>Ringkasan clip dan pemakaian.</small></div><div id="statsBox"></div></div>
 
+      <div class="pane" id="pGuide"><div class="ptitle"><h2>Panduan</h2><small>Bingung? Buka bagian yang kamu butuhkan.</small></div><div id="guideBody" class="guide"></div></div>
       <div class="pane" id="pSet"><div class="ptitle"><h2>Pengaturan</h2><small>Atur kualitas, tombol, dan Discord.</small></div><div class="setcols">
         <div class="card" style="display:flex;flex-direction:column;gap:18px">
           <div class="sec">Rekaman</div>
@@ -754,9 +770,32 @@ async function loadAudio(){
   if(S) fillAudio();
 }
 /* level suara terakhir (10 detik) untuk indikator di Beranda */
-const audHist={g:[],m:[]};
-function audPush(a,v){ a.push(v==null?null:v); if(a.length>10) a.shift(); }
-function audState(a){ if(!a.length||a[a.length-1]==null) return null; return Math.max(...a.map(x=>x||0))>0.01?'on':'off'; }
+const audHist={g:[],m:[]}, audLvl={g:0,m:0};
+function audPush(a,v){ a.push(v==null?null:v); if(a.length>12) a.shift(); }   /* 12 x 250 ms = 3 detik */
+function audState(a){ if(!a.length||a[a.length-1]==null) return null; return Math.max(...a.map(x=>x||0))>0.008?'on':'off'; }
+function paintMeter(id,key,peak,hist){
+  const el=$(id), v=audState(hist);
+  el.style.display=v===null?'none':'grid';
+  if(v===null) return;
+  const db=peak>0.0005?20*Math.log10(peak):-80;
+  const w=Math.max(0,Math.min(1,(db+60)/60));
+  audLvl[key]=Math.max(w,audLvl[key]*0.8);          /* turun pelan biar enak dilihat */
+  el.querySelector('.fil').style.width=(audLvl[key]*100).toFixed(0)+'%';
+  el.className='meter '+v;
+  el.querySelector('.stt').textContent=v==='on'?'masuk':'diam';
+}
+let audBusy=false;
+async function audPoll(){
+  if(audBusy||!st||!S||!st.buffering||S.audio_legacy||!$('pHome').classList.contains('on')) return;
+  audBusy=true;
+  try{
+    const l=await invoke('audio_levels');
+    audPush(audHist.g,l.game); audPush(audHist.m,l.mic);
+    paintMeter('mtG','g',l.game||0,audHist.g); paintMeter('mtM','m',l.mic||0,audHist.m);
+  }catch(e){}
+  audBusy=false;
+}
+setInterval(audPoll,250);
 
 /* ───── render ───── */
 function render(){
@@ -821,15 +860,9 @@ function paintStatus(){
     $('barLbl').textContent=`Rekaman tersimpan sementara: ${durTxt(Math.min(have,S.buffer_secs))} / ${durTxt(S.buffer_secs)}`;
   }else $('barLbl').textContent='';
   {
-    const parts=[], on=st.buffering&&!(S.audio_legacy);
-    if(on){
-      [['Suara game',audHist.g],['Mikrofon',audHist.m]].forEach(([n,a])=>{
-        const v=audState(a);
-        if(v==='on') parts.push(`<span class="on"><i></i>${n}: terdengar</span>`);
-        else if(v==='off') parts.push(`<span class="off"><i></i>${n}: diam</span>`);
-      });
-    }
-    $('audLine').innerHTML=parts.join('');
+    const on=st.buffering&&!S.audio_legacy;
+    $('meters').style.display=on?'flex':'none';
+    if(!on){ audHist.g.length=0; audHist.m.length=0; }
     $('audNote').textContent=on?(st.audio_note||''):'';
   }
   $('bMain').textContent=st.buffering?'Matikan Rekam Otomatis':'Aktifkan Rekam Otomatis';
@@ -842,7 +875,7 @@ function paintStatus(){
 }
 
 async function poll(){
-  try{ st=await invoke('status'); audPush(audHist.g,st.audio_game); audPush(audHist.m,st.audio_mic); paintStatus(); if(st.error) showErr(st.error); }catch(e){}
+  try{ st=await invoke('status'); paintStatus(); if(st.error) showErr(st.error); }catch(e){}
 }
 
 /* ───── simpan pengaturan ───── */
@@ -1238,7 +1271,41 @@ document.querySelectorAll('.stab').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.id===t.dataset.p));
   if(t.dataset.p==='pClips') loadClips();
   if(t.dataset.p==='pStats') renderStats();
+  if(t.dataset.p==='pGuide') renderGuide();
 });
+
+/* ───── panduan ───── */
+function renderGuide(){
+  const k=x=>`<kbd>${esc(nice(x))}</kbd>`;
+  const hc=S?S.hotkey_clip:'F9', hr=S?S.hotkey_record:'F10', hm=(S&&S.hotkey_mark)||'F8';
+  const tr=rows=>'<table>'+rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')+'</table>';
+  const G=[
+    ['Mulai cepat (3 langkah)',`<ol>
+      <li>Buka halaman <b>Rekam</b>, lalu klik <b>Aktifkan Rekam Otomatis</b>. Lingkaran berubah hijau dan tertulis <b>Aktif</b>.</li>
+      <li>Main seperti biasa.</li>
+      <li>Kalau ada momen bagus, tekan ${k(hc)}. Beberapa detik terakhir tersimpan jadi clip, ada bip dan notifikasi kecil di pojok kanan atas.</li></ol>
+      <div>Clip ada di halaman <b>Clip saya</b>. Menutup jendela tidak mematikan WarClip, aplikasi tetap merekam dari tray (ikon dekat jam). Klik ikonnya untuk membuka lagi.</div>`,true],
+    ['Tombol pintas',tr([[k(hc),'Simpan clip (beberapa detik terakhir).'],[k(hr),'Mulai / berhenti rekam manual, untuk war panjang.'],[k(hm),'Tandai momen penting saat rekam manual.']])+
+      `<div>Tombol bisa diganti di <b>Pengaturan</b>: klik kotak tombolnya, lalu tekan tombol baru. Esc membatalkan.</div>`],
+    ['Dua cara merekam',`<div><b>1. Rekam otomatis + ${esc(nice(hc))}.</b> WarClip menyimpan beberapa menit terakhir secara sementara. Tekan ${k(hc)} saat ada momen bagus. Cocok untuk kill, clutch, atau momen lucu. Buffer harus sudah terisi, lihat bar <i>Rekaman tersimpan sementara</i>.</div>
+      <div><b>2. Rekam manual.</b> Untuk war panjang:</div>
+      <ol><li>Tekan ${k(hr)} untuk mulai.</li><li>Selama war, tekan ${k(hm)} setiap ada momen penting.</li><li>Tekan ${k(hr)} lagi untuk berhenti. Seluruh rekaman tersimpan jadi satu clip.</li><li>Buka clip itu. Tanda tampil sebagai garis oranye di timeline, jadi kamu bisa loncat langsung ke momennya.</li></ol>
+      <div>Kalau WarClip atau komputer mati mendadak saat rekam manual, rekamannya dipulihkan otomatis saat WarClip dibuka lagi.</div>`],
+    ['Mengecek suara sebelum main',`<div>Di halaman <b>Rekam</b> ada dua bar: <b>Suara game</b> (dari speaker atau headset) dan <b>Mikrofon</b> (suara kamu).</div>
+      <ul><li><span class="ok">masuk</span> berarti suara sedang terekam.</li><li><span class="warn">diam</span> berarti tidak ada suara dalam 3 detik terakhir.</li></ul>
+      <div>Tes dengan memutar suara dan bicara ke mic. Kalau bar bergerak, suara ikut masuk ke clip. Kalau suara game diam padahal ada suara, buka <b>Pengaturan > Lanjutan > Suara game / sistem</b> dan pilih speaker atau headset yang sedang kamu pakai.</div>`],
+    ['Clip saya dan editor',`<div>Semua clip tampil sebagai kartu. Beri <b>tag</b> (kill, war, lucu, fail, atau tulis sendiri), tandai <b>favorit</b>, filter untuk mencari cepat, atau pilih beberapa clip lalu hapus sekaligus. Klik sebuah clip untuk membuka editor.</div>`+
+      tr([['Geser video','Tombol −60, −10, −2, +2, +10, +60 detik.'],['Potong','Tandai awal dan akhir lalu simpan. Sangat cepat, titik potong bisa bergeser sekitar 2 detik.'],['Potong beberapa bagian','Pilih beberapa bagian lalu gabungkan jadi satu video.'],['Loncat ke momen','Klik garis oranye di timeline, atau pakai tombol momen sebelumnya/berikutnya.'],['Ganti nama','Klik ikon ganti nama lalu ketik nama baru.'],['Ekspor 9:16','Untuk TikTok, Shorts, Reels. <i>Fit</i> = video utuh dengan latar buram, <i>Crop</i> = dipotong memenuhi layar. Hasilnya file baru berakhiran _9x16 dan butuh waktu proses.'],['Salin','Salin ke clipboard, termasuk versi di bawah 10 MB untuk Discord.'],['Kirim ke Discord','Kirim ke thread yang dipilih. Clip di atas 10 MB dikompres otomatis.']])],
+    ['Pengaturan yang berguna',tr([['Kualitas','Hemat = file kecil, Standar = seimbang, Tinggi = paling tajam dan file besar. Standar cukup untuk kebanyakan orang.'],['Panjang clip','Berapa detik terakhir yang disimpan saat tombol simpan. Bisa juga simpan semua.'],['Rekam sesudah tombol','Kalau telat menekan tombol, detik sesudah momen ikut masuk clip.'],['Batas ukuran folder','Clip lama dihapus otomatis kalau folder melebihi batas. Favorit aman. Isi tanpa batas untuk mematikan.'],['Bip dan notifikasi','Nyalakan atau matikan tanda saat clip tersimpan.'],['FPS','Turunkan ke 30 kalau game terasa berat.'],['Suara game / Mikrofon','Pilih perangkat suara yang dipakai. Default bawaan Windows.']])+
+      `<div>Pengaturan lain (mesin video, cara tangkap layar, lokasi ffmpeg) terisi otomatis dan sebaiknya tidak diubah.</div>`],
+    ['Clip otomatis saat kill atau death',`<div>Kalau server FiveM kamu memasang resource <b>warclip-events</b>, clip bisa tersimpan sendiri saat kamu kill atau mati. Aktifkan di Pengaturan dan pilih kill dan/atau death. Minta pemilik server memasang resource-nya.</div>`],
+    ['Kalau ada masalah',tr([[`${esc(nice(hc))} tidak bereaksi`,'Pastikan WarClip <b>Aktif</b>. Kalau tombol bentrok dengan aplikasi lain, ganti tombolnya di Pengaturan.'],['Clip terlalu pendek','Buffer terisi bertahap setelah rekam otomatis dinyalakan. Tunggu bar penuh.'],['Clip tidak ada suaranya','Cek bar suara di halaman Rekam, pilih perangkat yang benar di Pengaturan, dan cek izin mikrofon di Windows (Settings > Privacy > Microphone).'],['Game terasa berat','Turunkan Kualitas ke Hemat atau FPS ke 30.'],['Notifikasi tidak muncul','Game kemungkinan fullscreen eksklusif. Pakai windowed atau borderless.'],['ffmpeg gagal jalan','Pastikan FFmpeg terpasang, lalu isi lokasinya di Pengaturan.'],['Aplikasi aneh setelah update','Klik kanan ikon tray > Keluar, lalu buka lagi.']])+
+      `<div>Kalau suara tetap bermasalah, kirim <b>audio.log</b> dan <b>ffmpeg.log</b> dari <code>Videos\WarClip\.buffer</code> ke pengembang.</div>`],
+    ['Lokasi file',`<ul><li><b>Clip:</b> <code>Videos\WarClip</code></li><li><b>Tag, favorit, tanda momen:</b> tersimpan otomatis di folder clip.</li><li><b>Menu tray</b> (klik kanan ikon): Buka WarClip, Simpan clip, Rekam manual, Keluar.</li></ul>`],
+  ];
+  const open=[...document.querySelectorAll('#guideBody details')].map(d=>d.open);
+  $('guideBody').innerHTML=G.map(([t,b,o],i)=>`<details${(open.length?open[i]:o)?' open':''}><summary>${esc(t)}</summary><div>${b}</div></details>`).join('');
+}
 
 /* ───── statistik ───── */
 function renderStats(){

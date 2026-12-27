@@ -22,3 +22,7 @@ Thumbs.db
 
 # Logs
 *.log
+
+src-tauri/bin/
+
+src-tauri/bin/
