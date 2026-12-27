@@ -615,8 +615,8 @@
           <div style="display:flex;justify-content:space-between;align-items:center"><b>Discord</b><button class="ghost" id="bDcLock" style="display:none"></button><small id="dcLockNote" style="display:none;color:var(--mute)">🔒 Terkunci</small></div>
           <div class="field">
             <label>Nama pengirim</label>
-            <input type="text" id="player_name" maxlength="80" placeholder="mis. DTF - Cherr" autocomplete="off">
-            <small>Nama ini tampil di Discord sebagai pengirim clip, jadi semua tahu itu clip siapa. Pakai nama yang sama dengan nama kamu di server.</small>
+            <input type="text" id="player_name" maxlength="80" placeholder="DTF - Nama IC" autocomplete="off">
+            <small>Nama ini tampil di Discord sebagai pengirim clip, jadi semua tahu itu clip siapa. Format wajib: <b>DTF - Nama IC</b>.</small>
           </div>
           <div class="field">
             <label>URL webhook channel</label>
@@ -724,20 +724,31 @@ async function runDetect(first){
 }
 
 /* ───── nama pengirim (sekali, saat pertama buka) ───── */
+/* format wajib: "DTF - Nama IC" */
+function fixName(v){
+  v=String(v||'').replace(/[\u0000-\u001f\u007f]/g,'').trim();
+  const m=v.match(/^dtf\s*-\s*(.+)$/i);
+  if(!m) return null;
+  const n=m[1].trim().replace(/\s+/g,' ');
+  if(n.length<2) return null;
+  return 'DTF - '+n;
+}
 function askName(){
   return new Promise(resolve=>{
     const o=$('setup'), b=$('setupBox');
-    b.innerHTML='<h2>Siapa nama kamu?</h2><p style="color:var(--mute)">Nama ini tampil di Discord setiap kamu mengirim clip, supaya semua tahu itu clip siapa. Pakai nama yang sama dengan nama kamu di server, mis. <b>DTF - Cherr</b>.</p>'+
-      '<input type="text" id="nmIn" maxlength="80" placeholder="DTF - Namamu" autocomplete="off" style="text-align:center">'+
+    b.innerHTML='<h2>Siapa nama kamu?</h2><p style="color:var(--mute)">Wajib diisi sebelum memakai WarClip. Nama ini tampil di Discord setiap kamu mengirim clip. Formatnya <b>DTF - Nama IC</b>, mis. <b>DTF - Cherr Vesper</b>.</p>'+
+      '<input type="text" id="nmIn" maxlength="80" placeholder="DTF - Nama IC" autocomplete="off" style="text-align:center">'+
       '<div id="nmErr" style="color:#ffb4b4;font-size:13px;min-height:18px"></div>'+
       '<button class="main-btn" id="nmGo">Simpan</button>'+
-      '<small style="color:var(--mute)">Bisa diubah nanti di Pengaturan → Discord.</small>';
+      '<small style="color:var(--mute)">Bisa diubah nanti di Pengaturan → Discord, tetap dengan format yang sama.</small>';
     o.classList.add('show');
     const inp=$('nmIn'); inp.focus();
     const go=async()=>{
-      const v=inp.value.replace(/[\u0000-\u001f\u007f]/g,'').trim();
+      const raw=inp.value.replace(/[\u0000-\u001f\u007f]/g,'').trim();
+      if(!raw){ $('nmErr').textContent='Nama tidak boleh kosong'; return; }
+      const v=fixName(raw);
+      if(!v){ $('nmErr').textContent='Format harus: DTF - Nama IC (contoh: DTF - Cherr Vesper)'; return; }
       const low=v.toLowerCase();
-      if(!v){ $('nmErr').textContent='Nama tidak boleh kosong'; return; }
       if(low.includes('discord')||low.includes('clyde')){ $('nmErr').textContent='Nama tidak boleh memuat "discord" atau "clyde"'; return; }
       S.player_name=v;
       try{ await invoke('save_settings',{settings:S}); S=await invoke('get_settings'); }catch(e){ $('nmErr').textContent=String(e); return; }
@@ -1167,7 +1178,7 @@ $('bDcTest').onclick=async()=>{
 };
 $('discord_webhook').onchange=e=>{ S.discord_webhook=e.target.value.trim(); queueSave('discord_webhook'); };
 $('discord_mb').onchange=e=>{ S.discord_mb=Number(e.target.value); queueSave('discord_mb'); };
-$('player_name').onchange=e=>{ S.player_name=e.target.value.trim(); queueSave('player_name'); if(!$('sModal').classList.contains('show')) return; $('sWho').textContent=S.player_name||'(belum diisi)'; };
+$('player_name').onchange=e=>{ const f=fixName(e.target.value); if(!f){ toast('Format nama harus: DTF - Nama IC'); e.target.value=S.player_name||''; return; } e.target.value=f; S.player_name=f; queueSave('player_name'); if(!$('sModal').classList.contains('show')) return; $('sWho').textContent=S.player_name||'(belum diisi)'; };
 $('relay_url').onchange=e=>{ S.relay_url=e.target.value.trim(); queueSave('relay_url'); };
 $('relay_key').onchange=e=>{ S.relay_key=e.target.value.trim(); queueSave('relay_key'); };
 
@@ -1418,7 +1429,7 @@ listen('clips-changed',loadClips);
 
 (async()=>{
   S=await invoke('get_settings');
-  if(!(S.player_name||'').trim()) await askName();
+  if(!fixName(S.player_name)) await askName();
   if(!S.configured) await runDetect(true); else render();
   loadAudio(); loadClips(); poll(); setInterval(poll,1000);
   checkUpdate();
