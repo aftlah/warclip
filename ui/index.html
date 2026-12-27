@@ -579,6 +579,7 @@
           </div>
           <label class="chk"><input type="checkbox" id="sound"> Bunyi bip saat clip tersimpan</label>
           <label class="chk"><input type="checkbox" id="popup"> Notifikasi kecil di pojok layar</label>
+          <label class="chk"><input type="checkbox" id="autoupd"> Update otomatis saat ada versi baru</label>
           </div>
         <div class="card" style="display:flex;flex-direction:column;gap:18px">
           <div class="sec">Penyimpanan</div>
@@ -1182,6 +1183,8 @@ $('bDcTest').onclick=async()=>{
 $('discord_webhook').onchange=e=>{ S.discord_webhook=e.target.value.trim(); queueSave('discord_webhook'); };
 $('discord_mb').onchange=e=>{ S.discord_mb=Number(e.target.value); queueSave('discord_mb'); };
 $('player_name').onchange=e=>{ const f=fixName(e.target.value); if(!f){ toast('Format nama harus: DTF - Nama IC'); e.target.value=S.player_name||''; return; } e.target.value=f; S.player_name=f; queueSave('player_name'); if(!$('sModal').classList.contains('show')) return; $('sWho').textContent=S.player_name||'(belum diisi)'; };
+$('autoupd').checked=autoUpdOn();
+$('autoupd').onchange=e=>{ try{ localStorage.setItem('wc_noauto',e.target.checked?'0':'1'); }catch(_){} };
 $('relay_url').onchange=e=>{ S.relay_url=e.target.value.trim(); queueSave('relay_url'); };
 $('relay_key').onchange=e=>{ S.relay_key=e.target.value.trim(); queueSave('relay_key'); };
 
@@ -1394,24 +1397,42 @@ $('bHelp').onclick=()=>{ renderHelp(); $('helpModal').classList.add('show'); };
 $('helpClose').onclick=()=>$('helpModal').classList.remove('show');
 $('helpModal').onclick=e=>{ if(e.target.id==='helpModal') $('helpModal').classList.remove('show'); };
 
-/* ───── cek update ───── */
-async function checkUpdate(){
+/* ───── cek update (otomatis) ───── */
+function autoUpdOn(){ try{ return localStorage.getItem('wc_noauto')!=='1'; }catch(e){ return true; } }
+let updBusy=false;
+async function installNow(info,silent){
+  if(updBusy) return; updBusy=true;
+  const chip=$('updateChip'); chip.style.opacity='.5';
+  toast((silent?'Memperbarui WarClip ke v':'Mengunduh update v')+info.version+'… app akan menutup dan terbuka lagi sendiri');
+  try{ await invoke('install_update'); toast('Memasang update…'); }
+  catch(e){
+    updBusy=false; chip.style.opacity='';
+    try{ localStorage.setItem('wc_upd_fail',String(Date.now())); }catch(_){}
+    toast(String(e)+(silent?'':' — membuka halaman unduhan'));
+    if(!silent && info.url) invoke('open_url',{url:info.url});
+  }
+}
+async function checkUpdate(startup){
   try{
     const info=await invoke('check_update');
-    if(info){
-      const chip=$('updateChip'); let busy=false;
-      chip.title='Update v'+info.version+' tersedia — klik untuk pasang';
-      chip.style.display='flex';
-      chip.onclick=async()=>{
-        if(busy) return;
-        if(!confirm('Pasang update v'+info.version+' sekarang?\n\nWarClip akan tertutup, memasang versi baru, lalu terbuka lagi sendiri. Rekaman yang sedang berjalan akan dihentikan.')) return;
-        busy=true; chip.style.opacity='.5'; toast('Mengunduh update… jangan tutup app');
-        try{ await invoke('install_update'); toast('Memasang update…'); }
-        catch(e){ busy=false; chip.style.opacity=''; toast(String(e)+' — membuka halaman unduhan'); if(info.url) invoke('open_url',{url:info.url}); }
-      };
-    }
-  }catch(e){ /* diam-diam gagal: cek koneksi / belum ada version.json */ }
+    if(!info) return;
+    const chip=$('updateChip');
+    chip.title='Update v'+info.version+' tersedia — klik untuk pasang';
+    chip.style.display='flex';
+    chip.onclick=()=>{
+      if(updBusy) return;
+      if(!confirm('Pasang update v'+info.version+' sekarang?\n\nWarClip akan tertutup, memasang versi baru, lalu terbuka lagi sendiri. Rekaman yang sedang berjalan akan dihentikan.')) return;
+      installNow(info,false);
+    };
+    if(!autoUpdOn()) return;
+    let failAt=0; try{ failAt=Number(localStorage.getItem('wc_upd_fail')||0); }catch(e){}
+    if(Date.now()-failAt<6*3600*1000) return;           // habis gagal: jangan coba terus-menerus
+    if(st && st.recording) return;
+    if(!startup && st && st.buffering) return;          // jangan ganggu rekaman yang sedang jalan
+    await installNow(info,true);
+  }catch(e){ /* diam-diam gagal: cek koneksi */ }
 }
+setInterval(()=>checkUpdate(false), 4*3600*1000);
 document.querySelectorAll('#qSeg button').forEach(b=>b.onclick=()=>setKey('quality',b.dataset.q));
 $('homeQ').onchange=e=>setKey('quality',e.target.value);
 (function(){
@@ -1442,7 +1463,7 @@ listen('clips-changed',loadClips);
   if(!fixName(S.player_name)) await askName();
   if(!S.configured) await runDetect(true); else render();
   loadAudio(); loadClips(); poll(); setInterval(poll,1000);
-  checkUpdate();
+  checkUpdate(true);
   try{ const v=await invoke('app_version'); $('verTag').innerHTML='WarClip v'+esc(v)+'<br>© 2026 Aftlah'; }catch(e){}
 })();
 $('audio_device').closest('details').addEventListener('toggle',e=>{ if(e.target.open) loadAudio(); });
