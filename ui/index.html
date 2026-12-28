@@ -892,6 +892,9 @@ function paintStatus(){
 
 async function poll(){
   try{ st=await invoke('status'); }catch(e){ return; }
+  if(!S){ // settings gagal dimuat saat startup (backend belum siap): coba lagi sampai berhasil
+    try{ S=await invoke('get_settings'); if(!fixName(S.player_name)) await askName(); render(); }catch(e){ S=null; return; }
+  }
   try{ paintStatus(); }catch(e){ if(!window.__pe){ window.__pe=1; showErr('Error tampilan status: '+(e&&e.message||e)); } }
   if(st.error) showErr(st.error);
 }
