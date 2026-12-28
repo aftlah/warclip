@@ -1455,6 +1455,17 @@ $('buffer_secs').oninput=e=>{ S.buffer_secs=Math.max(+e.target.value,S.clip_secs
 $('audio_legacy').onchange=e=>{ S.audio_legacy=e.target.checked; fillAudio(); if(e.target.checked) loadAudio(); queueSave('audio_legacy'); render(); };
 bindKeycap($('hkClip'),'hotkey_clip'); bindKeycap($('hkRec'),'hotkey_record'); bindKeycap($('hkMark'),'hotkey_mark');
 
+/* versi app: berdiri sendiri supaya tidak ikut mati kalau bagian lain gagal */
+(function(){
+  const put=v=>{ $('verTag').innerHTML='WarClip v'+esc(String(v))+'<br>© 2026 Aftlah'; };
+  invoke('app_version').then(put).catch(e1=>{
+    try{ window.__TAURI__.app.getVersion().then(put).catch(e2=>{ $('verTag').title=String(e1)+' | '+String(e2); }); }
+    catch(e2){ $('verTag').title=String(e1)+' | '+String(e2); }
+  });
+})();
+/* error JS yang tidak tertangkap tampil di banner supaya mudah dilaporkan */
+window.addEventListener('error',e=>{ try{ showErr('Error tampilan: '+(e.message||e.error)+' ('+(e.lineno||'?')+')'); }catch(_){} });
+window.addEventListener('unhandledrejection',e=>{ try{ showErr('Error tampilan: '+(e.reason&&e.reason.message||e.reason)); }catch(_){} });
 listen('toast',e=>{ toast(e.payload); poll(); });
 listen('clips-changed',loadClips);
 
@@ -1464,7 +1475,6 @@ listen('clips-changed',loadClips);
   if(!S.configured) await runDetect(true); else render();
   loadAudio(); loadClips(); poll(); setInterval(poll,1000);
   checkUpdate(true);
-  try{ const v=await invoke('app_version'); $('verTag').innerHTML='WarClip v'+esc(v)+'<br>© 2026 Aftlah'; }catch(e){}
 })();
 $('audio_device').closest('details').addEventListener('toggle',e=>{ if(e.target.open) loadAudio(); });
 </script>
