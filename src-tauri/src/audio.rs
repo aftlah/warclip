@@ -283,7 +283,14 @@ fn open_stream(
 
     let err_log = log.clone();
     let err_cb = move |e: cpal::Error| {
-        err_log.log(&format!("{}: error stream: {}", label, e));
+        let msg = e.to_string();
+        err_log.log(&format!("{}: error stream: {}", label, msg));
+        // underrun/overrun hanya glitch sesaat (sering di perangkat virtual seperti SteelSeries
+        // Sonar), bukan perangkat hilang: jangan buka ulang stream, nanti berputar tanpa henti.
+        let low = msg.to_lowercase();
+        if low.contains("underrun") || low.contains("overrun") || low.contains("xrun") {
+            return;
+        }
         err_flag.store(true, Ordering::Relaxed);
     };
 
