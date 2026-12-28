@@ -2213,7 +2213,8 @@ fn main() {
                 .unwrap_or_default();
 
             POPUP_ON.store(settings.popup, Ordering::Relaxed);
-            create_popup_window(app);
+            // state HARUS terdaftar sebelum jendela apa pun dibuat: UI utama bisa memanggil command
+            // begitu halamannya termuat (mis. list_clips), dan kalau state belum ada akan error.
             app.manage(Arc::new(Mutex::new(Engine {
                 child: None,
                 seg_dir: PathBuf::new(),
@@ -2226,6 +2227,7 @@ fn main() {
                 audio: None,
                 audio_note: String::new(),
             })));
+            create_popup_window(app);
 
             // Pulihkan rekaman manual yang belum sempat disimpan (mis. WarClip tertutup paksa / crash
             // / mati listrik selagi record). Marker "RECORDING" hanya ada kalau record manual sedang
