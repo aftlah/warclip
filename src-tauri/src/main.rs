@@ -2200,6 +2200,179 @@ fn show_main(app: &AppHandle) {
 
 // ───────────────────────── Main ─────────────────────────
 
+// ───────────────────────── Self-test (dipakai CI di Windows) ─────────────────────────
+// Aktif hanya kalau env WARCLIP_SELFTEST berisi path file laporan. Tidak berpengaruh ke pemakaian biasa.
+
+static SELFTEST_UI: Mutex<Option<String>> = Mutex::new(None);
+
+#[tauri::command]
+fn selftest_ui(json: String) {
+    *SELFTEST_UI.lock().unwrap() = Some(json);
+}
+
+fn st_decode_ok(ffmpeg: &str, file: &str) -> bool {
+    ff(ffmpeg)
+        .args(["-v", "error", "-i", file, "-f", "null", "-"])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+fn st_wait_new_clip(app: &AppHandle, before: usize, secs: u64) -> Option<Clip> {
+    for _ in 0..secs * 2 {
+        let v = list_clips(app.state::<Shared>());
+        if v.len() > before {
+            return v.into_iter().next();
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    None
+}
+
+fn run_selftest(app: AppHandle, path: String) {
+    // pengaman: kalau macet, tulis laporan dan keluar
+    {
+        let path = path.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(170));
+            let _ = fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .and_then(|mut f| writeln!(f, "FAIL timeout: self-test macet lebih dari 170 detik\nRESULT: FAIL"));
+            std::process::exit(2);
+        });
+    }
+    let mut failed = false;
+    let mut rep = |name: &str, ok: bool, info: String| {
+        if !ok {
+            failed = true;
+        }
+        let line = format!("{} {} :: {}\n", if ok { "PASS" } else { "FAIL" }, name, info.replace('\n', " | "));
+        print!("{}", line);
+        let _ = fs::OpenOptions::new().create(true).append(true).open(&path).and_then(|mut f| f.write_all(line.as_bytes()));
+    };
+    let sh: Shared = app.state::<Shared>().inner().clone();
+
+    // 1. UI + backend: halaman utama harus memuat settings tanpa error
+    thread::sleep(Duration::from_secs(8));
+    *SELFTEST_UI.lock().unwrap() = None;
+    if let Some(w) = app.get_webview_window("main") {
+        let js = r#"(async()=>{const send=async o=>{try{await window.__TAURI__.core.invoke('selftest_ui',{json:JSON.stringify(o)});}catch(e){}};try{const has=(typeof S!=='undefined'&&!!S);await send({S:has,hk:has?S.hotkey_clip:null,err:(document.getElementById('err')||{}).textContent||'',ver:(document.getElementById('verTag')||{}).innerText||''});}catch(e){await send({exc:String(e)});}})()"#;
+        let _ = w.eval(js);
+        let mut got = None;
+        for _ in 0..40 {
+            if let Some(v) = SELFTEST_UI.lock().unwrap().clone() {
+                got = Some(v);
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        match got.and_then(|g| serde_json::from_str::<serde_json::Value>(&g).ok()) {
+            Some(v) => {
+                let loaded = v["S"].as_bool().unwrap_or(false);
+                let err = v["err"].as_str().unwrap_or("").to_string();
+                let ver = v["ver"].as_str().unwrap_or("").to_string();
+                let want = env!("CARGO_PKG_VERSION");
+                rep(
+                    "ui_startup",
+                    loaded && err.is_empty() && ver.contains(want),
+                    format!("settings_dimuat={} banner_error='{}' versi_tampil='{}' (harus memuat {})", loaded, err, ver, want),
+                );
+            }
+            None => rep("ui_startup", false, "UI tidak membalas (halaman utama tidak jalan / invoke gagal)".into()),
+        }
+    } else {
+        rep("ui_startup", false, "jendela utama tidak ada".into());
+    }
+
+    // 2. deteksi otomatis ffmpeg + encoder + capture
+    let r = tauri::async_runtime::block_on(auto_detect(app.clone(), app.state::<Shared>()));
+    let (ffmpeg, out_dir) = match r {
+        Ok(r) => {
+            rep(
+                "auto_detect",
+                r.ffmpeg_ok,
+                format!("ffmpeg_ok={} encoder={} capture={} path={}", r.ffmpeg_ok, r.settings.encoder, r.settings.capture, r.settings.ffmpeg_path),
+            );
+            (r.settings.ffmpeg_path.clone(), r.settings.out_dir.clone())
+        }
+        Err(e) => {
+            rep("auto_detect", false, e);
+            (String::new(), String::new())
+        }
+    };
+
+    if !ffmpeg.is_empty() {
+        // 3. rekam otomatis (buffer)
+        let before = list_clips(app.state::<Shared>()).len();
+        match start_engine(&sh) {
+            Err(e) => rep("start_buffer", false, e),
+            Ok(()) => {
+                thread::sleep(Duration::from_secs(8));
+                let st = status(app.state::<Shared>());
+                rep(
+                    "start_buffer",
+                    st.buffering && st.segments >= 2 && st.error.is_none(),
+                    format!("buffering={} segmen={} error={:?} audio='{}'", st.buffering, st.segments, st.error, st.audio_note),
+                );
+
+                // audio tidak boleh membuka ulang perangkat terus-menerus
+                let al = fs::read_to_string(PathBuf::from(&out_dir).join(".buffer").join("audio.log")).unwrap_or_default();
+                let reopen = al.matches("membuka ulang").count();
+                rep("audio_stabil", reopen <= 3, format!("buka-ulang={}", reopen));
+
+                // 4. simpan clip (F9)
+                match save_clip_impl(&app, &sh, 6) {
+                    Err(e) => rep("simpan_clip", false, e),
+                    Ok(()) => match st_wait_new_clip(&app, before, 30) {
+                        Some(c) => {
+                            let ok = c.size_mb > 0.01 && st_decode_ok(&ffmpeg, &c.path);
+                            rep("simpan_clip", ok, format!("{} {:.2} MB, bisa didecode={}", c.name, c.size_mb, ok));
+                        }
+                        None => rep("simpan_clip", false, "clip tidak muncul dalam 30 detik".into()),
+                    },
+                }
+
+                // 5. rekam manual
+                let before2 = list_clips(app.state::<Shared>()).len();
+                match toggle_record_impl(&app, &sh) {
+                    Err(e) => rep("rekam_manual", false, e),
+                    Ok(started) => {
+                        thread::sleep(Duration::from_secs(9));
+                        let s2 = status(app.state::<Shared>());
+                        let stopped = toggle_record_impl(&app, &sh);
+                        let c = st_wait_new_clip(&app, before2, 40);
+                        match (started, s2.recording, stopped, c) {
+                            (true, true, Ok(false), Some(c)) => {
+                                let ok = c.size_mb > 0.01 && st_decode_ok(&ffmpeg, &c.path);
+                                rep("rekam_manual", ok, format!("{} {:.2} MB, bisa didecode={}", c.name, c.size_mb, ok));
+                            }
+                            (a, b, d, c) => rep("rekam_manual", false, format!("mulai={} recording={} stop={:?} clip={}", a, b, d, c.is_some())),
+                        }
+                    }
+                }
+
+                // 6. matikan buffer
+                stop_engine(&sh);
+                let st3 = status(app.state::<Shared>());
+                rep("stop_buffer", !st3.buffering, format!("buffering={}", st3.buffering));
+            }
+        }
+    }
+
+    // 7. cek update (butuh internet + rilis di GitHub)
+    match tauri::async_runtime::block_on(check_update()) {
+        Ok(i) => rep("cek_update", true, format!("balasan={}", if i.is_some() { "ada update" } else { "terbaru" })),
+        Err(e) => rep("cek_update", false, e),
+    }
+
+    let line = format!("RESULT: {}\n", if failed { "FAIL" } else { "PASS" });
+    print!("{}", line);
+    let _ = fs::OpenOptions::new().append(true).open(&path).and_then(|mut f| f.write_all(line.as_bytes()));
+    thread::sleep(Duration::from_millis(500));
+    std::process::exit(if failed { 1 } else { 0 });
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -2314,6 +2487,10 @@ fn main() {
             tb.build(app)?;
 
             spawn_game_watcher(app.handle().clone());
+            if let Ok(p) = std::env::var("WARCLIP_SELFTEST") {
+                let h = app.handle().clone();
+                thread::spawn(move || run_selftest(h, p));
+            }
             spawn_event_server(app.handle().clone());
             Ok(())
         })
@@ -2335,6 +2512,7 @@ fn main() {
             list_audio_native,
             audio_levels,
             app_version,
+            selftest_ui,
             install_update,
             trim_clip,
             cut_segments,

@@ -1,3 +1,4 @@
+@'
 name: Build installer
 
 on:
@@ -39,6 +40,33 @@ jobs:
       - name: Build installer
         run: npx tauri build --config src-tauri/tauri.bundle.json
 
+      - name: Self-test aplikasi di Windows asli
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Copy-Item src-tauri/bin/ffmpeg.exe src-tauri/target/release/ffmpeg.exe -Force
+          $rep = Join-Path $PWD "selftest.txt"
+          Remove-Item $rep -ErrorAction SilentlyContinue
+          $env:WARCLIP_SELFTEST = $rep
+          $p = Start-Process -FilePath (Resolve-Path "src-tauri/target/release/warclip.exe") -PassThru
+          if (-not $p.WaitForExit(200000)) { $p.Kill(); Write-Host "timeout" }
+          if (-not (Test-Path $rep)) { Write-Host "::error title=selftest::Tidak ada laporan (app tidak jalan)"; exit 1 }
+          $lines = Get-Content $rep
+          $lines | ForEach-Object { Write-Host $_ }
+          foreach ($l in $lines) {
+            if ($l -like "FAIL*" -or $l -like "RESULT: FAIL*") { Write-Host "::error title=selftest::$l" }
+            else { Write-Host "::notice title=selftest::$l" }
+          }
+          $lines | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          if (-not ($lines -like "RESULT: PASS*")) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-report
+          path: selftest.txt
+          if-no-files-found: ignore
+
       - name: Name the installer
         shell: pwsh
         run: |
@@ -57,3 +85,4 @@ jobs:
         with:
           files: WarClip-Setup.exe
           generate_release_notes: true
+'@ | Set-Content -Encoding utf8 .github\workflows\release.yml
