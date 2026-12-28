@@ -3682,7 +3682,7 @@ dependencies = [
 
 [[package]]
 name = "warclip"
-version = "0.1.0"
+version = "0.1.6"
 dependencies = [
  "chrono",
  "cpal",

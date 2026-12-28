@@ -1,5 +1,4 @@
-@'
-name: Build installer
+﻿name: Build installer
 
 on:
   push:
@@ -85,4 +84,3 @@ jobs:
         with:
           files: WarClip-Setup.exe
           generate_release_notes: true
-'@ | Set-Content -Encoding utf8 .github\workflows\release.yml
