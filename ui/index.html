@@ -741,7 +741,7 @@ function fixName(v){
 function askName(){
   return new Promise(resolve=>{
     const o=$('setup'), b=$('setupBox');
-    b.innerHTML='<h2>Siapa nama kamu?</h2><p style="color:var(--mute)">Wajib diisi sebelum memakai WarClip. Nama ini tampil di Discord setiap kamu mengirim clip. Formatnya <b>DTF - Nama IC</b>, mis. <b>DTF - Cherr Vesper</b>.</p>'+
+    b.innerHTML='<h2>Siapa nama kamu?</h2><p style="color:var(--mute)">Wajib diisi sebelum memakai WarClip. Nama ini tampil di Discord setiap kamu mengirim clip. Formatnya <b>DTF - Nama IC</b>, mis. <b>DTF - ElDee</b>.</p>'+
       '<input type="text" id="nmIn" maxlength="80" placeholder="DTF - Nama IC" autocomplete="off" style="text-align:center">'+
       '<div id="nmErr" style="color:#ffb4b4;font-size:13px;min-height:18px"></div>'+
       '<button class="main-btn" id="nmGo">Simpan</button>'+
@@ -752,7 +752,7 @@ function askName(){
       const raw=inp.value.replace(/[\u0000-\u001f\u007f]/g,'').trim();
       if(!raw){ $('nmErr').textContent='Nama tidak boleh kosong'; return; }
       const v=fixName(raw);
-      if(!v){ $('nmErr').textContent='Format harus: DTF - Nama IC (contoh: DTF - Cherr Vesper)'; return; }
+      if(!v){ $('nmErr').textContent='Format harus: DTF - Nama IC (contoh: DTF - ElDee)'; return; }
       const low=v.toLowerCase();
       if(low.includes('discord')||low.includes('clyde')){ $('nmErr').textContent='Nama tidak boleh memuat "discord" atau "clyde"'; return; }
       S.player_name=v;
