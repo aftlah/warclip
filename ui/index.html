@@ -580,6 +580,7 @@
           <label class="chk"><input type="checkbox" id="sound"> Bunyi bip saat clip tersimpan</label>
           <label class="chk"><input type="checkbox" id="popup"> Notifikasi kecil di pojok layar</label>
           <label class="chk"><input type="checkbox" id="autoupd"> Update otomatis saat ada versi baru</label>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="ghost" id="bUpd">Cek update</button><small id="updTxt" style="color:var(--mute)"></small></div>
           </div>
         <div class="card" style="display:flex;flex-direction:column;gap:18px">
           <div class="sec">Penyimpanan</div>
@@ -890,7 +891,9 @@ function paintStatus(){
 }
 
 async function poll(){
-  try{ st=await invoke('status'); paintStatus(); if(st.error) showErr(st.error); }catch(e){}
+  try{ st=await invoke('status'); }catch(e){ return; }
+  try{ paintStatus(); }catch(e){ if(!window.__pe){ window.__pe=1; showErr('Error tampilan status: '+(e&&e.message||e)); } }
+  if(st.error) showErr(st.error);
 }
 
 /* ───── simpan pengaturan ───── */
@@ -1185,6 +1188,19 @@ $('discord_mb').onchange=e=>{ S.discord_mb=Number(e.target.value); queueSave('di
 $('player_name').onchange=e=>{ const f=fixName(e.target.value); if(!f){ toast('Format nama harus: DTF - Nama IC'); e.target.value=S.player_name||''; return; } e.target.value=f; S.player_name=f; queueSave('player_name'); if(!$('sModal').classList.contains('show')) return; $('sWho').textContent=S.player_name||'(belum diisi)'; };
 $('autoupd').checked=autoUpdOn();
 $('autoupd').onchange=e=>{ try{ localStorage.setItem('wc_noauto',e.target.checked?'0':'1'); }catch(_){} };
+$('bUpd').onclick=async()=>{
+  const b=$('bUpd'), t=$('updTxt'); if(updBusy) return;
+  b.disabled=true; t.textContent='Memeriksa…';
+  try{
+    const info=await invoke('check_update');
+    if(!info){ t.textContent='Sudah versi terbaru'+(curVer?' ('+curVer+')':''); toast('Sudah versi terbaru'); }
+    else{
+      t.textContent='Update v'+info.version+' tersedia';
+      if(confirm('Pasang update v'+info.version+' sekarang?\n\nWarClip akan tertutup, memasang versi baru, lalu terbuka lagi sendiri. Rekaman yang sedang berjalan akan dihentikan.')) await installNow(info,false);
+    }
+  }catch(e){ t.textContent=String(e); }
+  b.disabled=false;
+};
 $('relay_url').onchange=e=>{ S.relay_url=e.target.value.trim(); queueSave('relay_url'); };
 $('relay_key').onchange=e=>{ S.relay_key=e.target.value.trim(); queueSave('relay_key'); };
 
@@ -1265,8 +1281,13 @@ function bindKeycap(el,key){
 /* ───── events UI ───── */
 $('bMain').onclick=async()=>{
   showErr('');
-  try{ st.buffering?await invoke('stop_buffer'):await invoke('start_buffer'); }catch(e){ showErr(String(e)); }
-  poll();
+  const was=st.buffering, btn=$('bMain'), old=btn.textContent;
+  btn.disabled=true; btn.textContent=was?'Mematikan…':'Memulai…';
+  try{ was?await invoke('stop_buffer'):await invoke('start_buffer'); }
+  catch(e){ showErr('Gagal '+(was?'mematikan':'memulai')+' rekam otomatis: '+String(e)); }
+  btn.disabled=false; btn.textContent=old;
+  await poll();
+  if(!was && !st.buffering && !$('err').textContent) showErr('Rekam otomatis tidak aktif setelah diklik. Cek %USERPROFILE%\\Videos\\WarClip\\.buffer\\ffmpeg.log');
 };
 $('bClip').onclick=async()=>{
   if(!st.buffering){ toast('Aktifkan rekam otomatis dulu'); return; }
@@ -1455,9 +1476,10 @@ $('buffer_secs').oninput=e=>{ S.buffer_secs=Math.max(+e.target.value,S.clip_secs
 $('audio_legacy').onchange=e=>{ S.audio_legacy=e.target.checked; fillAudio(); if(e.target.checked) loadAudio(); queueSave('audio_legacy'); render(); };
 bindKeycap($('hkClip'),'hotkey_clip'); bindKeycap($('hkRec'),'hotkey_record'); bindKeycap($('hkMark'),'hotkey_mark');
 
+let curVer='';
 /* versi app: berdiri sendiri supaya tidak ikut mati kalau bagian lain gagal */
 (function(){
-  const put=v=>{ $('verTag').innerHTML='WarClip v'+esc(String(v))+'<br>© 2026 Aftlah'; };
+  const put=v=>{ curVer='v'+v; $('verTag').innerHTML='WarClip v'+esc(String(v))+'<br>© 2026 Aftlah'; };
   invoke('app_version').then(put).catch(e1=>{
     try{ window.__TAURI__.app.getVersion().then(put).catch(e2=>{ $('verTag').title=String(e1)+' | '+String(e2); }); }
     catch(e2){ $('verTag').title=String(e1)+' | '+String(e2); }
@@ -1470,12 +1492,14 @@ listen('toast',e=>{ toast(e.payload); poll(); });
 listen('clips-changed',loadClips);
 
 (async()=>{
-  S=await invoke('get_settings');
-  if(!fixName(S.player_name)) await askName();
-  if(!S.configured) await runDetect(true); else render();
-  loadAudio(); loadClips(); poll(); setInterval(poll,1000);
-  checkUpdate(true);
+  const step=async f=>{ try{ await f(); }catch(e){ try{ showErr('Error tampilan: '+(e&&e.message||e)); }catch(_){} } };
+  await step(async()=>{ S=await invoke('get_settings'); });
+  await step(async()=>{ if(!fixName(S.player_name)) await askName(); });
+  await step(async()=>{ if(!S.configured) await runDetect(true); else render(); });
+  step(loadAudio); step(loadClips); step(poll); setInterval(poll,1000);
 })();
+/* cek update berdiri sendiri: tetap jalan walau bagian startup lain error */
+setTimeout(()=>checkUpdate(true),4000);
 $('audio_device').closest('details').addEventListener('toggle',e=>{ if(e.target.open) loadAudio(); });
 </script>
 </body>
